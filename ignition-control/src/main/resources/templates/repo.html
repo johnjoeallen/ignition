@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/head :: head(|Ignition · ${repoName}|)}"></head>
+<head th:replace="~{fragments/head :: head(|Ignition · ${displayName}|)}"></head>
 <body>
   <div th:replace="~{fragments/shell :: shell('teams', ~{::main})}">
     <main>
       <p class="mb-3">
         <a th:href="@{/teams/{slug}(slug=${zoneSlug})}"><i class="bi bi-arrow-left"></i> <span th:text="${zoneSlug}">team</span></a>
       </p>
-      <h1 class="h4 page-title"><i class="bi bi-git"></i> <span th:text="${repoName}">repo</span></h1>
+      <h1 class="h4 page-title"><i class="bi bi-git"></i> <span th:text="${displayName}">repo</span>
+        <code class="fs-6 fw-normal text-body-secondary ms-2" th:if="${displayName != repoName}" th:text="${repoName}">repo-key</code></h1>
       <div class="alert alert-success" th:if="${param.m != null}" th:text="${param.m[0]}">ok</div>
 
       <div class="card mb-4">

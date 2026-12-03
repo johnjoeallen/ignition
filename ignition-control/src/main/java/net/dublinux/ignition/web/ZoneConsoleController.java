@@ -434,6 +434,9 @@ public class ZoneConsoleController {
 
         model.addAttribute("zoneSlug", slug);
         model.addAttribute("repoName", repo);
+        model.addAttribute("displayName", appConfigs.findById(
+                new net.dublinux.ignition.app.DeployedApp.Key(slug, repo))
+                .map(AppConfig::displayName).filter(d -> d != null && !d.isBlank()).orElse(repo));
         model.addAttribute("repoInfo", info);
         model.addAttribute("idleTtl", ttlValue(appConfigs.findById(
                 new net.dublinux.ignition.app.DeployedApp.Key(slug, repo))
