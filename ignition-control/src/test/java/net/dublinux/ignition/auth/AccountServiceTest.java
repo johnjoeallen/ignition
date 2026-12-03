@@ -128,7 +128,7 @@ class AccountServiceTest {
 
         svc.resendActivation(u);
         verify(mail, org.mockito.Mockito.times(2)).sendActivation(eq(u.email()), links.capture());
-        String second = links.getAllValues().get(1);
+        String second = links.getValue();
 
         assertThat(second).isNotEqualTo(first);
         assertThatThrownBy(() -> svc.activate(first, "long-enough-password"))

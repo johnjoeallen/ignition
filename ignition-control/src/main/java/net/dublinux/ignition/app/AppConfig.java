@@ -26,6 +26,10 @@ public class AppConfig {
     @Column(name = "idle_ttl_minutes")
     private Integer idleTtlMinutes;
 
+    /** Name as typed at creation (any case/spaces); null = same as {@link #name()}. */
+    @Column(name = "display_name")
+    private String displayName;
+
     protected AppConfig() {
     }
 
@@ -38,5 +42,7 @@ public class AppConfig {
     public String zone() { return zone; }
     public String name() { return name; }
     public Integer idleTtlMinutes() { return idleTtlMinutes; }
+    public String displayName() { return displayName; }
+    public void setDisplayName(String displayName) { this.displayName = displayName; }
     public void setIdleTtlMinutes(Integer minutes) { this.idleTtlMinutes = minutes; }
 }

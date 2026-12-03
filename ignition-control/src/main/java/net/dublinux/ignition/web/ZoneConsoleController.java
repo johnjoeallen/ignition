@@ -66,7 +66,7 @@ public class ZoneConsoleController {
     }
 
     /** One row in the Apps table — a repo, plus its live deployment if any. */
-    public record AppRow(String name, String description, String version, boolean deployed,
+    public record AppRow(String name, String displayName, String description, String version, boolean deployed,
                          boolean running, String image, String url, String deployId, String idleTtl,
                          String pending) {}
 
@@ -108,7 +108,13 @@ public class ZoneConsoleController {
                 .collect(java.util.stream.Collectors.toMap(DeployedApp::name, a -> a));
         Map<String, Boolean> live = apps.liveStates(slug);
         Map<String, Integer> ttls = new java.util.HashMap<>();
-        appConfigs.findByZone(slug).forEach(c -> ttls.put(c.name(), c.idleTtlMinutes()));
+        Map<String, String> displayNames = new java.util.HashMap<>();
+        appConfigs.findByZone(slug).forEach(c -> {
+            ttls.put(c.name(), c.idleTtlMinutes());
+            if (c.displayName() != null) {
+                displayNames.put(c.name(), c.displayName());
+            }
+        });
         List<AppRow> rows = zones.repos(slug).stream()
                 .map(r -> {
                     DeployedApp d = deployed.get(r.name());
@@ -119,7 +125,7 @@ public class ZoneConsoleController {
                     String shown = d == null ? (tagged ? "not deployed" : r.version())
                             : deployedVersion != null ? deployedVersion : "deployed";
                     String pending = tagged && !r.version().equals(deployedVersion) ? r.version() : null;
-                    return new AppRow(r.name(), r.description(), shown, d != null,
+                    return new AppRow(r.name(), displayNames.getOrDefault(r.name(), r.name()), r.description(), shown, d != null,
                             d != null && live.getOrDefault(d.name(), d.running()),
                             d == null ? null : d.image(),
                             d == null ? null : d.url(zone.baseDomain()),
@@ -361,8 +367,20 @@ public class ZoneConsoleController {
     @PostMapping("/teams/{slug}/apps")
     public String createApp(@PathVariable String slug, @RequestParam String name,
                             @RequestParam(required = false) String description) {
-        return back(slug, zones.createApp(slug, name, description),
-                "app " + name + " created — clone it, push, then Release");
+        String display = name.strip();
+        String key = ZoneService.sanitizeAppName(display);
+        if (key.isEmpty()) {
+            return redirect(slug, "app name needs at least one letter or digit");
+        }
+        var res = zones.createApp(slug, key, description, display);
+        if (res.ok() && !display.equals(key)) {
+            AppConfig c = appConfigs.findById(new net.dublinux.ignition.app.DeployedApp.Key(slug, key))
+                    .orElseGet(() -> new AppConfig(slug, key, null));
+            c.setDisplayName(display);
+            appConfigs.save(c);
+        }
+        return back(slug, res, "app " + display + " created"
+                + (display.equals(key) ? "" : " (repo and key: " + key + ")") + " — clone it, push, then Release");
     }
 
     @PostMapping("/teams/{slug}/repos/release")

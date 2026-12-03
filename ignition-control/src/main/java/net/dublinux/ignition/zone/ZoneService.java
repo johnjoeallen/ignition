@@ -923,6 +923,29 @@ public class ZoneService {
      * seed (e.g. a new {@code FORGEJO_TOKEN}) reaches apps made before it.
      */
     public ForgejoClient.Response createApp(String slug, String name, String description) {
+        return createApp(slug, name, description, name);
+    }
+
+    /**
+     * Turns a free-form app name ("My Cool App!") into the repo-safe key used
+     * everywhere else: lowercase {@code [a-z0-9-]}, runs of anything else
+     * collapsed to one dash, no leading/trailing dash, at most 40 chars.
+     * Returns "" if nothing usable is left.
+     */
+    public static String sanitizeAppName(String raw) {
+        String s = java.text.Normalizer.normalize(raw == null ? "" : raw, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+", "");
+        if (s.length() > 40) {
+            s = s.substring(0, 40);
+        }
+        return s.replaceAll("-+$", "");
+    }
+
+    /** {@code name} must already be the sanitised key; {@code displayName} is what the person typed. */
+    public ForgejoClient.Response createApp(String slug, String name, String description, String displayName) {
         ensureOrg(slug);
         ForgejoClient.Response repo = forgejo.post(slug, "/orgs/" + slug + "/repos", Map.of(
                 "name", name, "description", description == null ? "" : description,
