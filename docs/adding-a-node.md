@@ -79,7 +79,8 @@ Two things worth knowing about the controller's `wg0`:
 
 ## 3. Run the script on the node
 
-Copy or clone the repo to the node, then as your sudo user:
+Copy or clone the repo to the node, then as your sudo user. `--pubkey` is
+required — the script refuses to run without the controller's SSH public key.
 
 ```bash
 scripts/init-node.sh --install \

@@ -8,8 +8,8 @@
 #   --user NAME         service account to create and set up: key-only login,
 #                       docker access, no sudo.            (default: ign-mgr)
 #   --self              skip the service account; set up the invoking user
-#   --pubkey KEY        the controller's SSH public key (Nodes page in the console)
-#                       -> appended to the account's authorized_keys
+#   --pubkey KEY        REQUIRED. The controller's SSH public key (Nodes page in the
+#                       console) -> appended to the account's authorized_keys
 #   --install           apt-install what is missing (docker-ce + compose plugin,
 #                       openssh-server, wireguard-tools). Debian/Ubuntu only.
 #
@@ -58,6 +58,12 @@ ok()   { printf '  ok   %s\n' "$*"; }
 note() { printf '       %s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die()  { printf '  FAIL %s\n' "$*" >&2; exit 1; }
+
+[ -n "$PUBKEY" ] || die "--pubkey is required: the controller's SSH public key (console -> Nodes)"
+case "$PUBKEY" in
+  ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*\ *|sk-*\ *) ;;
+  *) die "--pubkey doesn't look like an SSH public key (expected 'ssh-ed25519 AAAA… comment')" ;;
+esac
 
 WG_WANTED=0
 if [ -n "$WG_ADDR$WG_PEER_PUB$WG_PEER_ALLOWED" ]; then
@@ -152,13 +158,9 @@ D ps >/dev/null 2>&1 || die "'docker ps' fails as $TARGET"
 ok "docker ps works as $TARGET"
 
 step "controller SSH key"
-if [ -n "$PUBKEY" ]; then
-  AS bash -c 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
-              grep -qxF "$1" ~/.ssh/authorized_keys || echo "$1" >> ~/.ssh/authorized_keys' _ "$PUBKEY"
-  ok "key authorized for $TARGET"
-else
-  note "skipped (no --pubkey); add the controller's key yourself or use ssh-copy-id"
-fi
+AS bash -c 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+            grep -qxF "$1" ~/.ssh/authorized_keys || echo "$1" >> ~/.ssh/authorized_keys' _ "$PUBKEY"
+ok "key authorized for $TARGET"
 
 step "shared network + volumes (what the core stack and ignition-control expect)"
 D network inspect traefik-public >/dev/null 2>&1 || D network create traefik-public >/dev/null
