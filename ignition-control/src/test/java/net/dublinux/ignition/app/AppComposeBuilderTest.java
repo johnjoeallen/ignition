@@ -43,6 +43,27 @@ class AppComposeBuilderTest {
         return l == null ? Map.of() : (Map<String, Object>) l;
     }
 
+    // --- node behind the controller's edge -----------------------------------
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void internalOnlyNodeGetsAPlainHttpRouterWithNoTls() {
+        String out = builder.build("acme", "web", Channel.RELEASE,
+                "git.acme.ignition.example/acme/web:v1.2.3", 8080, null, null, Map.of(), true);
+        var l = labels(svc((Map<String, Object>) new Yaml().load(out), "web"));
+        assertThat(l.get("traefik.http.routers.app-acme-web.entrypoints")).isEqualTo("web");
+        assertThat(l.keySet()).noneMatch(k -> k.contains(".tls"));
+        assertThat(l.get("traefik.http.routers.app-acme-web.rule"))
+                .isEqualTo("Host(`web.apps.acme.ignition.example`)");
+    }
+
+    @Test
+    void localNodeStillTerminatesTlsOnWebsecure() {
+        var l = labels(svc(render(Channel.RELEASE, null), "web"));
+        assertThat(l.get("traefik.http.routers.app-acme-web.entrypoints")).isEqualTo("websecure");
+        assertThat(l.get("traefik.http.routers.app-acme-web.tls")).isEqualTo("true");
+    }
+
     // --- no-file (synthesised) case ------------------------------------------
 
     @Test

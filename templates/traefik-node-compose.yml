@@ -1,0 +1,72 @@
+# Per-node core for a node BEHIND the controller's edge — internal-only Traefik +
+# Watchtower. This is the final `Host` -> container hop; it holds no certificates.
+#
+# The controller's edge Traefik terminates TLS and proxies plain HTTP to
+# http://<this node's WireGuard address>:80 (ignition-control writes that route —
+# see docs/adding-a-node.md). So this Traefik:
+#   - listens on :80 ONLY, bound to the private-link address (never 0.0.0.0);
+#   - has no ACME, no TLS, no HTTP->HTTPS redirect;
+#   - trusts X-Forwarded-* only from the controller, so Forgejo / apps see
+#     X-Forwarded-Proto: https from the edge's hop and generate https URLs.
+#
+#   export NODE_BIND_ADDR=10.44.0.12          # this node's WireGuard address
+#   export EDGE_TRUSTED_IP=10.44.0.11/32      # the controller, as seen over the tunnel
+#   docker compose -f templates/traefik-node-compose.yml up -d
+#   (scripts/init-node.sh --node-traefik does this for you)
+#
+# Needs the shared network/volume that init-node.sh creates:
+#   docker network create traefik-public
+#   docker volume  create ignition-docker-config
+
+name: ignition-core
+
+networks:
+  traefik-public:
+    name: traefik-public
+    external: true
+
+volumes:
+  ignition-docker-config:
+    name: ignition-docker-config
+    external: true
+
+services:
+  traefik:
+    image: traefik:${TRAEFIK_VERSION:-v3.6}
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.network=traefik-public
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.forwardedheaders.trustedips=${EDGE_TRUSTED_IP:?set EDGE_TRUSTED_IP}
+      - --log.level=${TRAEFIK_LOG_LEVEL:-INFO}
+      # the idle sweep reads this with `docker logs --since`
+      - --accesslog=true
+      - --accesslog.fields.headers.defaultmode=drop
+      - --accesslog.fields.headers.names.User-Agent=keep
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "5"
+    ports:
+      - "${NODE_BIND_ADDR:?set NODE_BIND_ADDR}:80:80"
+    environment:
+      DOCKER_API_VERSION: ${DOCKER_API_VERSION:-1.44}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - traefik-public
+
+  watchtower:
+    image: containrrr/watchtower:1.7.1
+    restart: unless-stopped
+    command: --label-enable --cleanup --rolling-restart --interval ${WATCHTOWER_INTERVAL:-60}
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      DOCKER_API_VERSION: ${DOCKER_API_VERSION:-1.44}
+      DOCKER_CONFIG: /config
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ignition-docker-config:/config:ro

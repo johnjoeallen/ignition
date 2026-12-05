@@ -32,6 +32,14 @@
               <label class="form-label">Labels</label>
               <input class="form-control" name="labels" placeholder="fast,gpu (optional)">
             </div>
+            <div class="mb-3">
+              <label class="form-label">Edge address</label>
+              <input class="form-control" name="edgeAddress"
+                     placeholder="blank = this node is its own edge (local)">
+              <div class="form-text">For a node behind the controller's edge: the address the controller reaches this
+                node's internal Traefik on (its WireGuard IP, e.g. <code>10.44.0.12</code>). The edge terminates TLS and
+                proxies plain HTTP to <code>&lt;address&gt;:80</code>.</div>
+            </div>
             <button class="btn btn-accent" type="submit">Register</button>
           </form>
         </div>

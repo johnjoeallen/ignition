@@ -125,7 +125,8 @@ public class AppService {
         String rendered;
         try {
             rendered = composeBuilder.build(slug, name, channel, image, port, repoYaml, repoEnv,
-                    secrets.forApp(slug, repo, secretScope(channel, name, repo)));
+                    secrets.forApp(slug, repo, secretScope(channel, name, repo)),
+                    nodes.findById(z.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false));
         } catch (ComposeSpecException e) {
             log.warn("deploy {}/{} [{}]: compose.yaml rejected — {}", slug, name, channel, e.getMessage());
             throw e;

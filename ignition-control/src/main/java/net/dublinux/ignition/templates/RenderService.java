@@ -9,6 +9,7 @@ import java.util.Map;
 
 import net.dublinux.ignition.config.IgnitionProperties;
 import net.dublinux.ignition.config.IgnitionProperties.Quotas;
+import net.dublinux.ignition.node.NodeRepository;
 import net.dublinux.ignition.zone.Zone;
 import org.springframework.stereotype.Service;
 
@@ -24,10 +25,28 @@ public class RenderService {
 
     private final ComposeTemplate templates;
     private final IgnitionProperties props;
+    private final NodeRepository nodes;
 
-    public RenderService(ComposeTemplate templates, IgnitionProperties props) {
+    public RenderService(ComposeTemplate templates, IgnitionProperties props, NodeRepository nodes) {
         this.templates = templates;
         this.props = props;
+        this.nodes = nodes;
+    }
+
+    /**
+     * The git router's TLS labels — only for a node that is its own edge. A node behind the
+     * controller's edge serves plain HTTP on {@code web}; the edge holds the certs.
+     */
+    static String gitTlsLabels(String slug, String base) {
+        String r = "traefik.http.routers.zone-" + slug + "-git";
+        String in = "      ";   // continuation lines of the ${GIT_TLS_LABELS} value, at label indent
+        return r + ".tls: \"true\"\n"
+                + in + r + ".tls.certresolver: le\n"
+                // git.<slug> is two labels deep — this zone gets its own *.<slug> cert, plus the
+                // *.apps.<slug> (release) and *.dev.<slug> (dev host) wildcards every app router relies on.
+                + in + r + ".tls.domains[0].main: " + slug + "." + base + "\n"
+                + in + r + ".tls.domains[0].sans: \"*." + slug + "." + base + ",*.apps." + slug + "." + base
+                + ",*.dev." + slug + "." + base + "\"";
     }
 
     /** {@code <work>/zones/<slug>/docker-compose.yml} — returns its path. */
@@ -42,6 +61,9 @@ public class RenderService {
         vars.put("MEM_DIND", q.getMemDind());
         vars.put("CPU_RUNNER", num(q.getCpuRunner()));
         vars.put("MEM_RUNNER", q.getMemRunner());
+        boolean internal = nodes.findById(zone.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false);
+        vars.put("GIT_ENTRYPOINT", internal ? "web" : "websecure");
+        vars.put("GIT_TLS_LABELS", internal ? "" : gitTlsLabels(zone.slug(), zone.baseDomain()));
         return write(props.zoneWorkDir(zone.slug()).resolve("docker-compose.yml"),
                 templates.renderZone(vars));
     }

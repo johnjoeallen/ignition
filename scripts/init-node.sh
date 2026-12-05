@@ -25,16 +25,26 @@
 #   --wg-iface NAME     interface name (default wg0)
 #
 # Shared services
+#   --node-traefik      start the node's INTERNAL-ONLY Traefik + Watchtower
+#                       (templates/traefik-node-compose.yml): plain HTTP on :80,
+#                       bound to --wg-address (or --bind-addr), no TLS/ACME. This is
+#                       what the controller's edge proxies to. Trusts X-Forwarded-*
+#                       from --wg-peer-allowed (or --trusted-ip) only.
+#   --bind-addr IP      address for the node Traefik's :80 (default: --wg-address;
+#                       give your LAN address if there is no WireGuard link)
+#   --trusted-ip CIDR   the controller as this node sees it, e.g. 10.0.0.1/32
+#                       (default: --wg-peer-allowed)
 #   --core              also start Traefik + Watchtower from
 #                       templates/traefik-core-compose.yml. Needs BASE_DOMAIN,
 #                       ACME_EMAIL, ACME_DNS_PROVIDER exported and DNS creds in
 #                       ./acme.env. NOTE: that file still does per-node TLS/ACME —
-#                       see "Current limits" in the doc before using it.
+#                       Only for a node that is its own public edge — NOT for a node
+#                       behind the controller (use --node-traefik).
 #
 # Idempotent: safe to re-run. Existing users, keys and WireGuard configs are kept.
 set -euo pipefail
 
-NODEUSER="ign-mgr" PUBKEY="" CORE=0 INSTALL=0
+NODEUSER="ign-mgr" PUBKEY="" CORE=0 INSTALL=0 NODE_TRAEFIK=0 BIND_ADDR="" TRUSTED_IP=""
 WG_ADDR="" WG_PEER_PUB="" WG_PEER_ALLOWED="" WG_PEER_ENDPOINT="" WG_PORT="" WG_IF="wg0"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,13 +53,16 @@ while [ $# -gt 0 ]; do
     --pubkey)           PUBKEY="${2:?--pubkey needs a value}"; shift 2 ;;
     --install)          INSTALL=1; shift ;;
     --core)             CORE=1; shift ;;
+    --node-traefik)     NODE_TRAEFIK=1; shift ;;
+    --bind-addr)        BIND_ADDR="${2:?}"; shift 2 ;;
+    --trusted-ip)       TRUSTED_IP="${2:?}"; shift 2 ;;
     --wg-address)       WG_ADDR="${2:?}"; shift 2 ;;
     --wg-peer-pubkey)   WG_PEER_PUB="${2:?}"; shift 2 ;;
     --wg-peer-allowed)  WG_PEER_ALLOWED="${2:?}"; shift 2 ;;
     --wg-peer-endpoint) WG_PEER_ENDPOINT="${2:?}"; shift 2 ;;
     --wg-listen-port)   WG_PORT="${2:?}"; shift 2 ;;
     --wg-iface)         WG_IF="${2:?}"; shift 2 ;;
-    -h|--help)          sed -n '2,34p' "$0"; exit 0 ;;
+    -h|--help)          sed -n '2,44p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -74,6 +87,14 @@ fi
 
 [ "$(id -u)" -ne 0 ] || die "run as a normal sudo-capable user, not root (the service account is created for you)"
 sudo -n true 2>/dev/null || sudo -v || die "sudo is required"   # -v alone prompts when any sudoers entry needs a password
+
+if [ "$NODE_TRAEFIK" = 1 ]; then
+  [ -n "$BIND_ADDR" ] || BIND_ADDR="${WG_ADDR%%/*}"
+  [ -n "$TRUSTED_IP" ] || TRUSTED_IP="$WG_PEER_ALLOWED"
+  [ -n "$BIND_ADDR" ] && [ -n "$TRUSTED_IP" ] \
+    || die "--node-traefik needs an address to bind and a controller to trust: --wg-address/--wg-peer-allowed, or --bind-addr and --trusted-ip"
+fi
+[ "$NODE_TRAEFIK" = 0 ] || [ "$CORE" = 0 ] || die "--node-traefik and --core are alternatives (both define the ignition-core project)"
 
 APT=0; command -v apt-get >/dev/null && APT=1
 pkg_install() {
@@ -219,6 +240,15 @@ if [ "$CORE" = 1 ]; then
   ok "core stack up"
 fi
 
+if [ "$NODE_TRAEFIK" = 1 ]; then
+  step "node Traefik (internal-only, behind the controller's edge)"
+  ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  bind="$BIND_ADDR"
+  AS env NODE_BIND_ADDR="$bind" EDGE_TRUSTED_IP="$TRUSTED_IP" \
+    docker compose --project-directory "$ROOT" -f "$ROOT/templates/traefik-node-compose.yml" up -d
+  ok "Traefik listening on $bind:80 (trusts X-Forwarded-* from $TRUSTED_IP)"
+fi
+
 # ---------------------------------------------------------------- summary
 step "done — next, on the controller"
 HOSTREF="$(hostname -f 2>/dev/null || hostname)"
@@ -243,3 +273,9 @@ note "2. test SSH from the controller's container:"
 note "     docker exec ignition-control ssh $TARGET@$HOSTREF docker ps"
 note "3. register in the console (Nodes -> Register a node):"
 note "     Docker host   ssh://$TARGET@$HOSTREF"
+if [ "$NODE_TRAEFIK" = 1 ]; then
+  note "     Edge address  $BIND_ADDR      (so the edge routes this node's zones here)"
+  note "4. let the controller's containers reach it (nftables forward chain on the controller;"
+  note "   replace <oif> with wg0, or lan0 if you used a LAN address):"
+  note "     sudo nft add rule inet filter forward iifname { \"docker0\", \"br-*\" } oifname \"<oif>\" ip daddr $BIND_ADDR tcp dport 80 accept"
+fi

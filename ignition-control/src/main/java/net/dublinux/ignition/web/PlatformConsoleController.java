@@ -193,10 +193,11 @@ public class PlatformConsoleController {
                                @RequestParam double cpus,
                                @RequestParam double memGb,
                                @RequestParam(required = false, defaultValue = "") String labels,
+                               @RequestParam(required = false, defaultValue = "") String edgeAddress,
                                Model model) {
         try {
             List<String> labelList = labels.isBlank() ? List.of() : List.of(labels.split("\\s*,\\s*"));
-            nodes.register(name, dockerHost, cpus, memGb, labelList);
+            nodes.register(name, dockerHost, cpus, memGb, labelList, edgeAddress);
             return "redirect:/nodes?m=node+" + name + "+registered";
         } catch (RuntimeException e) {
             model.addAttribute("error", e.getMessage());
@@ -217,10 +218,11 @@ public class PlatformConsoleController {
                              @RequestParam double cpus,
                              @RequestParam double memGb,
                              @RequestParam(required = false, defaultValue = "") String labels,
+                             @RequestParam(required = false, defaultValue = "") String edgeAddress,
                              Model model) {
         try {
             List<String> labelList = labels.isBlank() ? List.of() : List.of(labels.split("\\s*,\\s*"));
-            nodes.update(name, dockerHost, cpus, memGb, labelList);
+            nodes.update(name, dockerHost, cpus, memGb, labelList, edgeAddress);
             return "redirect:/nodes?m=node+" + name + "+updated";
         } catch (RuntimeException e) {
             model.addAttribute("node", nodes.get(name));

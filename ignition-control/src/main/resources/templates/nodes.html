@@ -23,7 +23,8 @@
                 <span class="badge" th:classappend="${row.node.state.name() == 'ACTIVE'} ? 'text-bg-success' : 'text-bg-secondary'"
                       th:text="${#strings.toLowerCase(row.node.state.name())}">active</span>
               </td>
-              <td><code th:text="${row.node.dockerHost}">local</code></td>
+              <td><code th:text="${row.node.dockerHost}">local</code>
+                <div class="small text-body-secondary" th:if="${row.node.edgeAddress != null}">edge → <code th:text="${row.node.edgeAddress}">10.44.0.12</code>:80</div></td>
               <td th:text="|${row.allocCpus} / ${row.node.cpus} cpu · ${row.allocMemGb} / ${row.node.memGb}g|">0/0</td>
               <td th:text="${row.zoneCount}">0</td>
               <td class="text-end text-nowrap">

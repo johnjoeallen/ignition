@@ -36,6 +36,10 @@ public class Node {
     @Column(nullable = false)
     private State state = State.ACTIVE;
 
+    /** Where the controller's edge reaches this node's internal Traefik; null = this node is its own edge. */
+    @Column(name = "edge_address")
+    private String edgeAddress;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -94,6 +98,19 @@ public class Node {
 
     public void setLabels(List<String> labels) {
         this.labels = labels == null ? "" : String.join(",", labels);
+    }
+
+    public String edgeAddress() {
+        return edgeAddress == null || edgeAddress.isBlank() ? null : edgeAddress;
+    }
+
+    public void setEdgeAddress(String edgeAddress) {
+        this.edgeAddress = edgeAddress == null || edgeAddress.isBlank() ? null : edgeAddress.strip();
+    }
+
+    /** True when traffic reaches this node's containers through the controller's edge (plain HTTP behind it). */
+    public boolean internalOnly() {
+        return edgeAddress() != null;
     }
 
     public boolean hasLabel(String label) {

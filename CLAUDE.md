@@ -261,7 +261,12 @@ command's stdout.
 
 ## Known gaps (see README "rough edges" for the full list)
 
-- **The edge / SSO / WireGuard wiring in the compose templates isn't finished.**
+- **Edge → remote-node routing is built; SSO and automatic WireGuard peering are not.** A node with an
+  `edge_address` (V13) is internal-only: its zone/app routers are plain HTTP on `web`, and `TraefikDynamicConfig.syncZone`
+  writes `state/control/dynamic/<slug>.yml` on the controller (router + wildcard certs → `http://<edge_address>:80`);
+  node side is `templates/traefik-node-compose.yml` (`scripts/init-node.sh --node-traefik`, `docs/adding-a-node.md`).
+  A stopped app on such a node 404s instead of showing the wake page.
+- **The rest of the edge / SSO / WireGuard wiring in the compose templates isn't finished.**
   The architecture is the controller-only front door (above, and
   `docs/exposure.md`): `traefik-core-compose.yml` should be internal-only on
   `:80` with no ACME, and `ignition-control-compose.yml` should carry the edge

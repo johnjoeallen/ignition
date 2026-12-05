@@ -3,6 +3,7 @@ package net.dublinux.ignition.node;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import net.dublinux.ignition.traefik.TraefikDynamicConfig;
 import net.dublinux.ignition.zone.Zone;
 import net.dublinux.ignition.zone.ZoneRepository;
 import org.springframework.data.domain.Sort;
@@ -18,10 +19,23 @@ public class NodeService {
 
     private final NodeRepository nodes;
     private final ZoneRepository zones;
+    private final TraefikDynamicConfig traefik;
 
-    public NodeService(NodeRepository nodes, ZoneRepository zones) {
+    /** A hostname or IP the edge can dial: no scheme, no port, no path. */
+    private static final Pattern EDGE_ADDRESS = Pattern.compile("^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$");
+
+    public NodeService(NodeRepository nodes, ZoneRepository zones, TraefikDynamicConfig traefik) {
         this.nodes = nodes;
         this.zones = zones;
+        this.traefik = traefik;
+    }
+
+    private static String edge(String edgeAddress) {
+        String e = edgeAddress == null ? "" : edgeAddress.strip();
+        if (!e.isEmpty() && !EDGE_ADDRESS.matcher(e).matches()) {
+            throw new IllegalArgumentException("edge address must be a bare host or IP (no scheme, port or path)");
+        }
+        return e;
     }
 
     public List<Node> list() {
@@ -29,6 +43,11 @@ public class NodeService {
     }
 
     public Node register(String name, String dockerHost, double cpus, double memGb, List<String> labels) {
+        return register(name, dockerHost, cpus, memGb, labels, "");
+    }
+
+    public Node register(String name, String dockerHost, double cpus, double memGb, List<String> labels,
+                         String edgeAddress) {
         if (!NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("node name must be [a-z0-9-], 2–40 chars");
         }
@@ -40,6 +59,7 @@ public class NodeService {
         }
         Node node = new Node(name, dockerHost, cpus, memGb,
                 labels == null ? List.of() : labels, Node.State.ACTIVE);
+        node.setEdgeAddress(edge(edgeAddress));
         return nodes.save(node);
     }
 
@@ -49,6 +69,11 @@ public class NodeService {
 
     /** Everything but the name (its id) is reconfigurable in place. */
     public Node update(String name, String dockerHost, double cpus, double memGb, List<String> labels) {
+        return update(name, dockerHost, cpus, memGb, labels, get(name).edgeAddress());
+    }
+
+    public Node update(String name, String dockerHost, double cpus, double memGb, List<String> labels,
+                       String edgeAddress) {
         Node n = get(name);
         if (!ENDPOINT.matcher(dockerHost).matches()) {
             throw new IllegalArgumentException("docker host must be local, unix://, ssh:// or tcp://");
@@ -60,7 +85,11 @@ public class NodeService {
         n.setCpus(cpus);
         n.setMemGb(memGb);
         n.setLabels(labels == null ? List.of() : labels);
-        return nodes.save(n);
+        n.setEdgeAddress(edge(edgeAddress));
+        Node saved = nodes.save(n);
+        // the edge routers of every zone on this node follow its address
+        zones.findAll().stream().filter(z -> name.equals(z.node())).forEach(traefik::syncZone);
+        return saved;
     }
 
     public void setState(String name, Node.State state) {

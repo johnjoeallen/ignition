@@ -31,7 +31,8 @@ public class ComposeTemplate {
     /** Vars {@code zone-compose.yml.tmpl} references. */
     public static final java.util.Set<String> ZONE_VARS = java.util.Set.of(
             "ZONE_SLUG", "BASE_DOMAIN", "CPU_FORGEJO", "MEM_FORGEJO",
-            "CPU_DIND", "MEM_DIND", "CPU_RUNNER", "MEM_RUNNER");
+            "CPU_DIND", "MEM_DIND", "CPU_RUNNER", "MEM_RUNNER",
+            "GIT_ENTRYPOINT", "GIT_TLS_LABELS");
 
     public String renderZone(Map<String, String> vars) {
         return substitute(zoneTemplate, vars);

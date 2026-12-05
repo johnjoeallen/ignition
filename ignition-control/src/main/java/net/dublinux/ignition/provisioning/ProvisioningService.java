@@ -162,6 +162,7 @@ public class ProvisioningService {
         }
 
         traefik.writePlatformRouter();
+        traefik.syncZone(zone);
 
         Path compose = render.zoneCompose(zone);
 

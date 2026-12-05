@@ -28,7 +28,15 @@ Two independent paths, both over the tunnel:
 | path | used for | needs |
 |---|---|---|
 | **SSH** `ssh://ign-mgr@<node>` | provisioning, deploys, stop/start — every `docker` / `docker compose` command | sshd, the controller's SSH key authorized, Docker access |
-| **HTTP** edge → node Traefik `:80` | user traffic to the zone's Forgejo and apps | the WireGuard link and an internal-only node Traefik (**not built yet** — see [Current limits](#current-limits)) |
+| **HTTP** edge → node Traefik `:80` | user traffic to the zone's Forgejo and apps | the WireGuard link, an internal-only node Traefik (`--node-traefik`) and the node's **Edge address** set when you register it |
+
+How a request reaches a zone on a node: the controller's Traefik (the edge) terminates
+TLS — it holds every certificate — and, for a zone on a node that has an edge address,
+proxies plain HTTP over the tunnel to `http://<edge address>:80`. The node's Traefik
+(bound to its tunnel address only) matches the `Host` against container labels and
+forwards to the container. The routers on such a node carry no TLS labels; `ignition-control`
+writes the edge router and asks for the zone's wildcard certs
+(`*.<slug>`, `*.apps.<slug>`, `*.dev.<slug>`) on the controller.
 
 ## Prerequisites
 
@@ -87,8 +95,13 @@ scripts/init-node.sh --install \
   --pubkey "ssh-ed25519 AAAA… ignition-control" \
   --wg-address 10.44.0.12/24 \
   --wg-peer-pubkey "<controller wireguard public key>" \
-  --wg-peer-allowed 10.44.0.11/32
+  --wg-peer-allowed 10.44.0.11/32 \
+  --node-traefik
 ```
+
+`--node-traefik` starts the node's internal-only Traefik and Watchtower
+(`templates/traefik-node-compose.yml`), bound to the `--wg-address` IP on `:80`, trusting
+`X-Forwarded-*` only from `--wg-peer-allowed` (the controller).
 
 Add `--wg-peer-endpoint host:port` if the node should dial the controller.
 Omit all `--wg-*` options if the link already exists (LAN, Tailscale, an existing
@@ -112,7 +125,10 @@ What it does, in order — each step is skipped if already done:
    `--install`), generates a key pair, writes `/etc/wireguard/wg0.conf` (mode
    600) with the controller as the only peer, enables `wg-quick@wg0`. An existing
    config is never overwritten.
-8. **Core stack** (only with `--core`; read [Current limits](#current-limits)).
+8. **Node Traefik** (with `--node-traefik`): the internal-only Traefik + Watchtower
+   described above. `--core` is the older alternative that gives the node its *own*
+   public TLS/ACME Traefik — only for a host that is its own edge, never for a node
+   behind the controller.
 
 It finishes by printing the node's WireGuard public key and the exact commands
 to run on the controller.
@@ -146,7 +162,17 @@ the node dials it). A default-drop `forward` chain also needs
 `iifname "wg0" oifname { "docker0", "br-*" } accept` for traffic that arrives
 through the tunnel **to containers** on that host (this is what broke
 `hetzner → iris` in [`deploy-iris.md`](https://github.com/johnjoeallen/ignition/blob/main/deploy-iris.md#6-firewall--allow-the-inbound-tunnel-iris-specific)).
-The node needs the same rule once the edge starts proxying to its Traefik.
+**The controller's own containers need a rule too.** The edge Traefik is a container on
+the controller; its traffic to the node leaves through `wg0`, which a default-drop
+`forward` chain blocks — as with SSH over the LAN. Allow only the node's Traefik port:
+
+```bash
+sudo nft add rule inet filter forward iifname { "docker0", "br-*" } oifname "wg0" \
+     ip daddr 10.44.0.12 tcp dport 80 accept
+```
+
+(and the same line, `add rule … \` form, in `/etc/nftables.d/20-forward-rules.nft`).
+On the node, a default-drop input policy must allow `tcp/80` and `tcp/22` from `wg0`.
 
 Verify from the controller:
 
@@ -174,6 +200,7 @@ node**:
 | Docker host | `ssh://ign-mgr@10.44.0.12` |
 | CPUs / Mem (GB) | the capacity the scheduler should count |
 | Labels | optional, comma-separated |
+| Edge address | the node's tunnel address, `10.44.0.12` — **required for the controller's edge to route to this node's zones**. Blank = the node is its own edge (the local node). |
 
 The node starts `active`. The scheduler places a new team on the active node with
 the most free CPU; **pin** the node in the provision form to put a test team on
@@ -183,21 +210,19 @@ it first. **Drain** stops new placements while existing zones keep running.
 
 Read these before putting real teams on a second node.
 
-- **Traffic routing to a remote node is not built.** Registration, provisioning,
-  deploys and the whole SSH path work. What does not exist yet is the controller's
-  edge proxying `git.<slug>.…` / `<app>.apps.<slug>.…` to the node over
-  WireGuard (CLAUDE.md, task 4). Today every `*.<BASE_DOMAIN>` name reaches
-  the one host whose Traefik terminates TLS, and the SNI proxy in front of it
-  (`hetzner` → `iris`) only knows that host. A zone placed on a second node comes
-  up healthy but is not reachable by its hostnames until the edge work lands.
-  Until then, keep teams on the controller's own node, and use a second node for
-  capacity tests you drive through the console.
-- **`--core` is the old model.** `templates/traefik-core-compose.yml` still
-  runs the node's Traefik with its own ACME/TLS on `:80`/`:443`. In the target
-  design it is internal-only, `:80`, no TLS. Don't start it on a node you have
-  not given a public name and DNS-01 credentials; skip `--core` and add the
-  internal-only Traefik when task 4 lands. (The script still creates the
-  `traefik-public` network and volumes it will need.)
+- **Set the Edge address *before* provisioning a zone on the node.** A zone's labels
+  are rendered for the node as it is at the time: with an edge address they are plain
+  HTTP on `web`; without, they request TLS on `websecure`. A zone provisioned before
+  you set it (or on a node that has no Traefik yet) is unreachable until you set the
+  address, start the node Traefik and re-provision / move the zone (`move` rebuilds the
+  zone empty today). Deployed apps pick the right labels up on their next deploy.
+- **A stopped app on a remote node shows a 404, not the wake page.** The edge route
+  for a remote zone covers all of its `*.apps|dev` hosts and outranks the
+  platform's wake catch-all, so a stopped app's name reaches the node's Traefik and
+  gets its 404 instead of the "stopped / starting" page. Start it from the console.
+- **No SSO / visibility gate on the edge yet** — same as the local node (task 4).
+- **`--core` is the old model**: per-node TLS/ACME. Don't use it on a node behind the
+  controller.
 - **No automatic WireGuard peering.** `ignition-control` doesn't add the node as
   a peer at registration — you do it in step 4.
 - **`traefik-public` is one flat network** on the node, so an app container can
@@ -214,6 +239,7 @@ Read these before putting real teams on a second node.
 | "Host key verification failed" | a stale entry in the controller's `/work/control/ssh/known_hosts` (node rebuilt) — delete that line; first contact is otherwise trusted automatically |
 | register works, deploys time out | `docker exec ignition-control docker -H ssh://… info` — compose pulls need outbound internet on the node |
 | no WireGuard handshake | the UDP port is open in both directions; the public keys are swapped the right way round; `AllowedIPs` on each side match the other's tunnel address; clocks are sane |
+| registered, zone created, but `https://git.<slug>…` is a 404 / 502 | node has an Edge address? `curl -s -o /dev/null -w '%{http_code}' -H 'Host: git.<slug>.<base>' http://<edge address>/api/healthz` from the controller **host** should be 200; from the edge container it needs the `wg0` forward rule; `ls state/control/dynamic/<slug>.yml` in the controller's work volume |
 | ping works, SSH doesn't | `ss -ltn sport = :22` on the node; a default-drop firewall input rule for `wg0` |
 | script stops after "added … to the docker group" | only with `--self`: log out and back in, re-run |
 

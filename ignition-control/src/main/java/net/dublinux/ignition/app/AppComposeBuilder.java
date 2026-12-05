@@ -78,6 +78,17 @@ public class AppComposeBuilder {
     public String build(String slug, String name, Channel channel,
                         String image, int port, String composeYaml, String envFile,
                         Map<String, String> secrets) {
+        return build(slug, name, channel, image, port, composeYaml, envFile, secrets, false);
+    }
+
+    /**
+     * As above. {@code internalOnly} is for a node that sits behind the controller's edge:
+     * the router goes on the node Traefik's plain-HTTP {@code web} entrypoint with no TLS
+     * (the edge terminates TLS and proxies here over the private link).
+     */
+    public String build(String slug, String name, Channel channel,
+                        String image, int port, String composeYaml, String envFile,
+                        Map<String, String> secrets, boolean internalOnly) {
         Map<String, String> env = parseEnv(envFile);
         env.putAll(secrets);
         Map<String, Object> root = (composeYaml == null || composeYaml.isBlank())
@@ -121,7 +132,7 @@ public class AppComposeBuilder {
                 }
                 svc.put("image", image);
                 putWebNetworks(svc);
-                putWebLabels(svc, project, host);
+                putWebLabels(svc, project, host, internalOnly);
                 Map<String, Object> l = labelsAsMap(svc);
                 l.put("ignition.zone", slug);
                 l.put("ignition.app", name);
@@ -366,13 +377,15 @@ public class AppComposeBuilder {
 
     // --- labels --------------------------------------------------------
 
-    private void putWebLabels(Map<String, Object> svc, String project, String host) {
+    private void putWebLabels(Map<String, Object> svc, String project, String host, boolean internalOnly) {
         Map<String, Object> labels = labelsAsMap(svc);
         labels.put("traefik.enable", "true");
         labels.put("traefik.docker.network", TRAEFIK_NET);
         labels.put("traefik.http.routers." + project + ".rule", "Host(`" + host + "`)");
-        labels.put("traefik.http.routers." + project + ".entrypoints", "websecure");
-        labels.put("traefik.http.routers." + project + ".tls", "true");
+        labels.put("traefik.http.routers." + project + ".entrypoints", internalOnly ? "web" : "websecure");
+        if (!internalOnly) {
+            labels.put("traefik.http.routers." + project + ".tls", "true");
+        }
         labels.put("traefik.http.services." + project + ".loadbalancer.server.port", "");
         // A response with a Last-Modified/ETag but no Cache-Control gets cached by browsers on a
         // heuristic — for a fraction of its age, with no request to the server. A bookmark or a typed
