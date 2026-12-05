@@ -17,6 +17,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import net.dublinux.ignition.config.IgnitionProperties;
+import net.dublinux.ignition.node.NodeRepository;
 import net.dublinux.ignition.zone.ZoneRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,11 +51,13 @@ public class ForgejoClient {
     }
 
     private final ZoneRepository zones;
+    private final NodeRepository nodes;
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http;
 
-    public ForgejoClient(IgnitionProperties props, ZoneRepository zones) {
+    public ForgejoClient(IgnitionProperties props, ZoneRepository zones, NodeRepository nodes) {
         this.zones = zones;
+        this.nodes = nodes;
         this.http = buildClient(props.isInsecureTls());
     }
 
@@ -154,11 +157,18 @@ public class ForgejoClient {
      */
     private Response send(String slug, String method, String path, Map<String, ?> body,
                           String authorizationHeader, String authDescription) {
-        // Reach the zone's Forgejo directly over the shared docker network — the
-        // public git.<slug>.<domain> name isn't resolvable from in here, and this
-        // avoids a hairpin through the edge. Matches container_name in
-        // zone-compose.yml.tmpl.
-        String base = "http://zone-" + slug + "-forgejo:3000";
+        // Reach the zone's Forgejo directly, never through the public edge (the public
+        // git.<slug>.<domain> name isn't resolvable from in here, and this avoids a hairpin):
+        //  - zone on this host: over the shared docker network, by container_name
+        //    (zone-compose.yml.tmpl);
+        //  - zone on a node behind the edge: at that node's internal Traefik
+        //    (http://<edge address>:80) with the zone's git Host header — the node's Traefik
+        //    routes it to the container, and the container name means nothing from here.
+        EdgeTarget edge = edgeTarget(slug);
+        // (an edge address is a bare host in production, so :80; a host:port is accepted for tests)
+        String base = edge != null
+                ? "http://" + (edge.address().contains(":") ? edge.address() : edge.address() + ":80")
+                : "http://zone-" + slug + "-forgejo:3000";
         String url = base + "/api/v1" + path;
         log.info("[{}] -> {} {} ({}, body keys {})", slug, method, url,
                 authDescription, body == null ? "none" : body.keySet());
@@ -166,13 +176,16 @@ public class ForgejoClient {
             HttpRequest.BodyPublisher pub = body == null
                     ? HttpRequest.BodyPublishers.noBody()
                     : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body));
-            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+            HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(15))
                     .header("Authorization", authorizationHeader)
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
-                    .method(method.replace("(basic)", ""), pub)
-                    .build();
+                    .method(method.replace("(basic)", ""), pub);
+            if (edge != null) {
+                rb.header("Host", edge.gitHost());
+            }
+            HttpRequest req = rb.build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
             String raw = res.body();
             JsonNode node = (raw == null || raw.isBlank()) ? json.nullNode() : safeParse(raw);
@@ -212,6 +225,17 @@ public class ForgejoClient {
 
     private JsonNode error(String msg) {
         return json.createObjectNode().put("error", msg);
+    }
+
+    /** Where a zone behind the edge's Forgejo is reached: its node's internal Traefik, with this Host. */
+    private record EdgeTarget(String address, String gitHost) {}
+
+    private EdgeTarget edgeTarget(String slug) {
+        return zones.find(slug)
+                .flatMap(z -> nodes.findById(z.node())
+                        .filter(net.dublinux.ignition.node.Node::internalOnly)
+                        .map(n -> new EdgeTarget(n.edgeAddress(), z.gitHost())))
+                .orElse(null);
     }
 
     public static HttpClient buildClient(boolean insecure) {

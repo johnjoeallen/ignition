@@ -13,7 +13,7 @@
 
   <groupId>net.dublinux.ignition</groupId>
   <artifactId>ignition-control</artifactId>
-  <version>0.119.1</version>
+  <version>0.119.2</version>
   <name>ignition-control</name>
   <description>Ignition control plane: platform + zone consoles, provisioning, the CI deploy bridge</description>
 
@@ -121,6 +121,15 @@
   <build>
     <finalName>ignition-control</finalName>
     <plugins>
+      <plugin>
+        <!-- ForgejoClient sets the Host header for zones behind the edge; the JDK reads this
+             property once, so in tests it has to be on the command line (main() sets it in production). -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <argLine>-Djdk.httpclient.allowRestrictedHeaders=host</argLine>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

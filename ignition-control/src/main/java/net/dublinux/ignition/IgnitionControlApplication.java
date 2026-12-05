@@ -21,6 +21,10 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class IgnitionControlApplication {
 
     public static void main(String[] args) {
+        // ForgejoClient reaches a zone on a node behind the edge at the node's Traefik with the
+        // zone's Host header; java.net.http forbids setting Host unless allowed, and the list is
+        // read once, before the first HttpClient is built — so it has to be set here.
+        System.setProperty("jdk.httpclient.allowRestrictedHeaders", "host");
         SpringApplication.run(IgnitionControlApplication.class, args);
     }
 }
