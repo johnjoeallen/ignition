@@ -123,11 +123,14 @@ ok "docker service active"
 
 # ---------------------------------------------------------------- sshd
 step "ssh server (the controller connects with ssh://)"
-if ! systemctl list-unit-files 2>/dev/null | grep -qE '^(ssh|sshd)\.service'; then
+if ! command -v sshd >/dev/null && [ ! -x /usr/sbin/sshd ]; then
   pkg_install openssh-server
 fi
-sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd
-ok "sshd active"
+# the unit is ssh (Debian/Ubuntu) or sshd (RHEL); newer releases may be socket-activated
+for u in ssh sshd ssh.socket; do
+  if sudo systemctl enable --now "$u" >/dev/null 2>&1; then ok "sshd active ($u)"; break; fi
+done
+ss -ltn 2>/dev/null | grep -qE '[:.]22[[:space:]]' || note "warning: nothing listening on :22 (sshd on another port is fine if you register ssh://user@host:PORT)"
 
 # ---------------------------------------------------------------- account
 if [ -n "$NODEUSER" ]; then
