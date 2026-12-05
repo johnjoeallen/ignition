@@ -420,3 +420,10 @@ command's stdout.
    confirmed today's `release()`/deploy-from-main endpoints have **no**
    `requireZoneAdmin()` call at all, so any team member can already ship to
    `.apps.` production. Not started.
+
+**Potential requirements (recorded, not scoped or decided).** A corporate
+deployment may need a single shared Forgejo or an external Git service
+(GitLab, GitHub, Bitbucket) instead of one Forgejo per zone, and a backup and
+restore mechanism. See [POTENTIAL-REQUIREMENTS.md](POTENTIAL-REQUIREMENTS.md);
+don't treat them as planned work until they are moved into this list or the
+roadmap.
