@@ -244,8 +244,14 @@ if [ "$NODE_TRAEFIK" = 1 ]; then
   step "node Traefik (internal-only, behind the controller's edge)"
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   bind="$BIND_ADDR"
+  # run from a copy in the service account's own home: it must not read the admin's
+  # checkout (which can hold a .env with the controller's secrets)
+  TH="$(getent passwd "$TARGET" | cut -d: -f6)"
+  sudo install -d -o "$TARGET" -m 755 "$TH/ignition-node"
+  sudo install -o "$TARGET" -m 644 "$ROOT/templates/traefik-node-compose.yml" "$TH/ignition-node/compose.yml"
   AS env NODE_BIND_ADDR="$bind" EDGE_TRUSTED_IP="$TRUSTED_IP" \
-    docker compose --project-directory "$ROOT" -f "$ROOT/templates/traefik-node-compose.yml" up -d
+    docker compose --project-directory "$TH/ignition-node" --env-file /dev/null \
+    -f "$TH/ignition-node/compose.yml" up -d
   ok "Traefik listening on $bind:80 (trusts X-Forwarded-* from $TRUSTED_IP)"
 fi
 
