@@ -102,7 +102,16 @@ public class PlatformConsoleController {
         var suggestion = nameSuggester.suggest();
         model.addAttribute("suggestedName", suggestion.name());
         model.addAttribute("suggestedSlug", suggestion.slug());
+        addNodeChoices(model);
         return "zone-form";
+    }
+
+    /** Nodes for the provision form's dropdown, with free CPU so the choice is informed. */
+    private void addNodeChoices(Model model) {
+        model.addAttribute("nodeChoices", nodes.list().stream().map(n -> {
+            var a = nodes.allocation(n.name());
+            return new NodeRow(n, a.cpus(), a.memGb(), a.zones());
+        }).toList());
     }
 
     /** A fresh, still-available name/slug pair for the "suggest another" button — never one already taken. */
@@ -124,6 +133,7 @@ public class PlatformConsoleController {
             return "redirect:/?m=provisioning+" + slug.strip();
         } catch (RuntimeException e) {
             model.addAttribute("error", e.getMessage());
+            addNodeChoices(model);
             return "zone-form";
         }
     }

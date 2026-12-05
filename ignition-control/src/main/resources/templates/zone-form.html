@@ -32,7 +32,12 @@
             </div>
             <div class="mb-3">
               <label class="form-label">Node</label>
-              <input class="form-control" name="node" placeholder="(blank = scheduler picks one)">
+              <select class="form-select" name="node">
+                <option value="" selected>Scheduler picks (most free CPU)</option>
+                <option th:each="r : ${nodeChoices}" th:value="${r.node.name}"
+                        th:disabled="${r.node.state.name() != 'ACTIVE'}"
+                        th:text="|${r.node.name} — ${r.node.cpus - r.allocCpus} of ${r.node.cpus} cpu free · ${r.zoneCount} teams${r.node.state.name() != 'ACTIVE' ? ' · ' + #strings.toLowerCase(r.node.state.name()) : ''}|">node</option>
+              </select>
             </div>
             <div class="mb-3">
               <label class="form-label">Label</label>
