@@ -1,57 +1,140 @@
 #!/usr/bin/env bash
-# Prepare a host to be an Ignition node. Run ON THE NODE as the normal user
-# that ignition-control will SSH in as (needs sudo only for the docker group
-# and enabling the daemon).
+# Prepare a host to be an Ignition node. Run ON THE NODE as a sudo-capable
+# admin (not as the service account). Full walkthrough: docs/adding-a-node.md
 #
-#   scripts/init-node.sh [--user NAME | --self] [--pubkey "ssh-ed25519 AAAA… ignition"] [--core]
+#   scripts/init-node.sh --pubkey "<controller ssh public key>" [options]
 #
-#   --user    service account to create (if missing) and set up: key-only login,
-#             docker access, no sudo. Default: ign-mgr. Run this script as a
-#             sudo-capable admin.
-#   --self    skip the service account; set up the invoking user instead
-#   --pubkey  append this controller public key to ~/.ssh/authorized_keys
-#   --core    also start Traefik + Watchtower (templates/traefik-core-compose.yml);
-#             needs BASE_DOMAIN, ACME_EMAIL, ACME_DNS_PROVIDER in the environment
-#             and DNS creds in ./acme.env (see the header of that file)
+# Service account / SSH
+#   --user NAME         service account to create and set up: key-only login,
+#                       docker access, no sudo.            (default: ign-mgr)
+#   --self              skip the service account; set up the invoking user
+#   --pubkey KEY        the controller's SSH public key (Nodes page in the console)
+#                       -> appended to the account's authorized_keys
+#   --install           apt-install what is missing (docker-ce + compose plugin,
+#                       openssh-server, wireguard-tools). Debian/Ubuntu only.
 #
-# Idempotent: safe to re-run. Then register the node in the console with
-# Docker host  ssh://<user>@<this-host>.
+# WireGuard (--wg-address, --wg-peer-pubkey and --wg-peer-allowed enable it)
+#   --wg-address CIDR   this node's tunnel address, e.g. 10.44.0.12/24
+#   --wg-peer-pubkey K  the controller's WireGuard public key (wg show wg0 on it)
+#   --wg-peer-allowed C what to send to the controller, e.g. 10.44.0.11/32
+#   --wg-peer-endpoint HOST:PORT
+#                       the controller's WireGuard endpoint, if THIS node should dial
+#                       it (also enables keepalive). Omit when the controller dials
+#                       the node; the node then listens on --wg-listen-port.
+#   --wg-listen-port N  listen port on the node (default 51820 when no endpoint)
+#   --wg-iface NAME     interface name (default wg0)
+#
+# Shared services
+#   --core              also start Traefik + Watchtower from
+#                       templates/traefik-core-compose.yml. Needs BASE_DOMAIN,
+#                       ACME_EMAIL, ACME_DNS_PROVIDER exported and DNS creds in
+#                       ./acme.env. NOTE: that file still does per-node TLS/ACME —
+#                       see "Current limits" in the doc before using it.
+#
+# Idempotent: safe to re-run. Existing users, keys and WireGuard configs are kept.
 set -euo pipefail
 
-PUBKEY="" CORE=0 NODEUSER="ign-mgr"
+NODEUSER="ign-mgr" PUBKEY="" CORE=0 INSTALL=0
+WG_ADDR="" WG_PEER_PUB="" WG_PEER_ALLOWED="" WG_PEER_ENDPOINT="" WG_PORT="" WG_IF="wg0"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --user)   NODEUSER="${2:?--user needs a name}"; shift 2 ;;
-    --self)   NODEUSER=""; shift ;;
-    --pubkey) PUBKEY="${2:?--pubkey needs a value}"; shift 2 ;;
-    --core)   CORE=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    --user)             NODEUSER="${2:?--user needs a name}"; shift 2 ;;
+    --self)             NODEUSER=""; shift ;;
+    --pubkey)           PUBKEY="${2:?--pubkey needs a value}"; shift 2 ;;
+    --install)          INSTALL=1; shift ;;
+    --core)             CORE=1; shift ;;
+    --wg-address)       WG_ADDR="${2:?}"; shift 2 ;;
+    --wg-peer-pubkey)   WG_PEER_PUB="${2:?}"; shift 2 ;;
+    --wg-peer-allowed)  WG_PEER_ALLOWED="${2:?}"; shift 2 ;;
+    --wg-peer-endpoint) WG_PEER_ENDPOINT="${2:?}"; shift 2 ;;
+    --wg-listen-port)   WG_PORT="${2:?}"; shift 2 ;;
+    --wg-iface)         WG_IF="${2:?}"; shift 2 ;;
+    -h|--help)          sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
 
 ok()   { printf '  ok   %s\n' "$*"; }
+note() { printf '       %s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die()  { printf '  FAIL %s\n' "$*" >&2; exit 1; }
 
+WG_WANTED=0
+if [ -n "$WG_ADDR$WG_PEER_PUB$WG_PEER_ALLOWED" ]; then
+  [ -n "$WG_ADDR" ] && [ -n "$WG_PEER_PUB" ] && [ -n "$WG_PEER_ALLOWED" ] \
+    || die "WireGuard needs all of --wg-address, --wg-peer-pubkey and --wg-peer-allowed"
+  WG_WANTED=1
+fi
+
+[ "$(id -u)" -ne 0 ] || die "run as a normal sudo-capable user, not root (the service account is created for you)"
+sudo -v || die "sudo is required"
+
+APT=0; command -v apt-get >/dev/null && APT=1
+pkg_install() {
+  [ "$INSTALL" = 1 ] || die "missing: $* (re-run with --install, or install it yourself)"
+  [ "$APT" = 1 ] || die "--install only supports apt (Debian/Ubuntu); install $* yourself"
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+}
+
+install_docker() {
+  [ "$INSTALL" = 1 ] || die "docker + compose plugin missing (re-run with --install, or install docker-ce and docker-compose-plugin)"
+  [ "$APT" = 1 ] || die "--install only supports apt; install docker-ce + docker-compose-plugin yourself"
+  . /etc/os-release
+  case "${ID:-}" in
+    debian|ubuntu) repo="$ID" ;;
+    *) case "${ID_LIKE:-}" in
+         *ubuntu*) repo=ubuntu ;;
+         *debian*) repo=debian ;;
+         *) die "unsupported distro ${ID:-?}; install docker-ce yourself" ;;
+       esac ;;
+  esac
+  codename="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+  [ -n "$codename" ] || die "cannot work out the distro codename"
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl
+  sudo install -m 0755 -d /etc/apt/keyrings
+  sudo curl -fsSL "https://download.docker.com/linux/$repo/gpg" -o /etc/apt/keyrings/docker.asc
+  sudo chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$repo $codename stable" \
+    | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+# ---------------------------------------------------------------- docker
 step "docker + compose plugin"
-command -v docker >/dev/null || die "docker not installed (use Docker's apt repo: docker-ce + docker-compose-plugin)"
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+  install_docker
+fi
 ok "$(docker --version)"
-docker compose version >/dev/null 2>&1 || die "compose v2 plugin missing (docker-compose-plugin)"
 ok "$(docker compose version)"
 
 step "daemon enabled and running"
 sudo systemctl enable --now docker
 ok "docker service active"
 
+# ---------------------------------------------------------------- sshd
+step "ssh server (the controller connects with ssh://)"
+if ! systemctl list-unit-files 2>/dev/null | grep -qE '^(ssh|sshd)\.service'; then
+  pkg_install openssh-server
+fi
+sudo systemctl enable --now ssh 2>/dev/null || sudo systemctl enable --now sshd
+ok "sshd active"
+
+# ---------------------------------------------------------------- account
 if [ -n "$NODEUSER" ]; then
   step "service account $NODEUSER"
   if id "$NODEUSER" >/dev/null 2>&1; then ok "user exists"
-  else sudo useradd --create-home --shell /bin/bash --comment "Ignition node manager" "$NODEUSER"
-       sudo passwd -l "$NODEUSER" >/dev/null; ok "created (password login locked)"; fi
+  else
+    sudo useradd --create-home --shell /bin/bash --comment "Ignition node manager" "$NODEUSER"
+    sudo passwd -l "$NODEUSER" >/dev/null
+    ok "created (password login locked)"
+  fi
   sudo usermod -aG docker "$NODEUSER"; ok "in docker group (no sudo)"
   TARGET="$NODEUSER"
-  D() { sudo -u "$NODEUSER" -H docker "$@"; }
+  D()  { sudo -u "$NODEUSER" -H docker "$@"; }
   AS() { sudo -u "$NODEUSER" -H "$@"; }
 else
   step "docker group for $USER"
@@ -62,7 +145,7 @@ else
   fi
   ok "$USER is in the docker group"
   TARGET="$USER"
-  D() { docker "$@"; }
+  D()  { docker "$@"; }
   AS() { "$@"; }
 fi
 D ps >/dev/null 2>&1 || die "'docker ps' fails as $TARGET"
@@ -74,7 +157,7 @@ if [ -n "$PUBKEY" ]; then
               grep -qxF "$1" ~/.ssh/authorized_keys || echo "$1" >> ~/.ssh/authorized_keys' _ "$PUBKEY"
   ok "key authorized for $TARGET"
 else
-  echo "  skipped (no --pubkey); add the controller's key yourself or use ssh-copy-id"
+  note "skipped (no --pubkey); add the controller's key yourself or use ssh-copy-id"
 fi
 
 step "shared network + volumes (what the core stack and ignition-control expect)"
@@ -85,6 +168,43 @@ for v in ignition-dynamic ignition-docker-config; do
   ok "volume $v"
 done
 
+# ---------------------------------------------------------------- wireguard
+NODE_WG_PUB=""
+if [ "$WG_WANTED" = 1 ]; then
+  step "WireGuard ($WG_IF)"
+  command -v wg >/dev/null || pkg_install wireguard-tools
+  CONF="/etc/wireguard/$WG_IF.conf"
+  sudo install -d -m 700 /etc/wireguard
+  if sudo test -f "$CONF"; then
+    ok "$CONF exists — left alone"
+  else
+    priv="$(wg genkey)"
+    [ -n "$WG_PEER_ENDPOINT" ] || : "${WG_PORT:=51820}"
+    {
+      echo "[Interface]"
+      echo "Address    = $WG_ADDR"
+      echo "PrivateKey = $priv"
+      [ -z "$WG_PORT" ] || echo "ListenPort = $WG_PORT"
+      echo
+      echo "[Peer]   # controller"
+      echo "PublicKey  = $WG_PEER_PUB"
+      echo "AllowedIPs = $WG_PEER_ALLOWED"
+      if [ -n "$WG_PEER_ENDPOINT" ]; then
+        echo "Endpoint   = $WG_PEER_ENDPOINT"
+        echo "PersistentKeepalive = 25"
+      fi
+    } | sudo tee "$CONF" >/dev/null
+    sudo chmod 600 "$CONF"
+    ok "wrote $CONF"
+  fi
+  sudo systemctl enable "wg-quick@$WG_IF" >/dev/null 2>&1
+  sudo systemctl is-active --quiet "wg-quick@$WG_IF" || sudo systemctl start "wg-quick@$WG_IF"
+  ok "wg-quick@$WG_IF active"
+  NODE_WG_PUB="$(sudo awk '/^PrivateKey/{print $3}' "$CONF" | wg pubkey)"
+  ok "node WireGuard public key: $NODE_WG_PUB"
+fi
+
+# ---------------------------------------------------------------- core stack
 if [ "$CORE" = 1 ]; then
   step "core stack (Traefik + Watchtower)"
   : "${BASE_DOMAIN:?set BASE_DOMAIN}" "${ACME_EMAIL:?set ACME_EMAIL}" "${ACME_DNS_PROVIDER:?set ACME_DNS_PROVIDER}"
@@ -94,5 +214,27 @@ if [ "$CORE" = 1 ]; then
   ok "core stack up"
 fi
 
-step "done"
-echo "  Register in the console: Docker host  ssh://$TARGET@$(hostname -f 2>/dev/null || hostname)"
+# ---------------------------------------------------------------- summary
+step "done — next, on the controller"
+HOSTREF="$(hostname -f 2>/dev/null || hostname)"
+[ "$WG_WANTED" = 1 ] && HOSTREF="${WG_ADDR%%/*}"
+if [ "$WG_WANTED" = 1 ]; then
+  node_ip="${WG_ADDR%%/*}"
+  note "1. add this node as a WireGuard peer:"
+  if [ -n "$WG_PEER_ENDPOINT" ]; then
+    note "     sudo wg set <iface> peer $NODE_WG_PUB allowed-ips $node_ip/32"
+  else
+    note "     sudo wg set <iface> peer $NODE_WG_PUB allowed-ips $node_ip/32 \\"
+    note "          endpoint <this-node's-reachable-address>:${WG_PORT:-51820} persistent-keepalive 25"
+  fi
+  note "   and persist it in the controller's /etc/wireguard/<iface>.conf:"
+  note "     [Peer]   # $HOSTREF"
+  note "     PublicKey  = $NODE_WG_PUB"
+  note "     AllowedIPs = $node_ip/32"
+  [ -n "$WG_PEER_ENDPOINT" ] || note "     Endpoint   = <this-node's-reachable-address>:${WG_PORT:-51820}"
+  note "   check:  sudo wg show   (a recent handshake)   &&   ping $node_ip"
+fi
+note "2. test SSH from the controller's container:"
+note "     docker exec ignition-control ssh $TARGET@$HOSTREF docker ps"
+note "3. register in the console (Nodes -> Register a node):"
+note "     Docker host   ssh://$TARGET@$HOSTREF"
