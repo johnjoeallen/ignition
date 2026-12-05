@@ -8,6 +8,7 @@ import net.dublinux.ignition.auth.CurrentUser;
 import net.dublinux.ignition.auth.ZoneAccessService;
 import net.dublinux.ignition.node.Node;
 import net.dublinux.ignition.node.NodeService;
+import net.dublinux.ignition.node.NodeSshKey;
 import net.dublinux.ignition.provisioning.ProvisioningService;
 import net.dublinux.ignition.zone.TeamNameSuggester;
 import net.dublinux.ignition.zone.ZoneService;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 public class PlatformConsoleController {
 
     private final NodeService nodes;
+    private final NodeSshKey sshKey;
     private final ZoneService zones;
     private final AppService apps;
     private final ProvisioningService provisioning;
@@ -37,10 +39,11 @@ public class PlatformConsoleController {
     private final ZoneAccessService access;
     private final TeamNameSuggester nameSuggester;
 
-    public PlatformConsoleController(NodeService nodes, ZoneService zones, AppService apps,
+    public PlatformConsoleController(NodeService nodes, NodeSshKey sshKey, ZoneService zones, AppService apps,
                                      ProvisioningService provisioning, CurrentUser currentUser,
                                      ZoneAccessService access, TeamNameSuggester nameSuggester) {
         this.nodes = nodes;
+        this.sshKey = sshKey;
         this.zones = zones;
         this.apps = apps;
         this.provisioning = provisioning;
@@ -56,6 +59,7 @@ public class PlatformConsoleController {
             return new NodeRow(n, a.cpus(), a.memGb(), a.zones());
         }).toList();
         model.addAttribute("nodes", nodeRows);
+        model.addAttribute("sshPublicKey", sshKey.publicKeyText());
         return "nodes";
     }
 
@@ -168,7 +172,8 @@ public class PlatformConsoleController {
     }
 
     @GetMapping("/nodes/new")
-    public String newNode() {
+    public String newNode(Model model) {
+        model.addAttribute("sshPublicKey", sshKey.publicKeyText());
         return "node-form";
     }
 
@@ -185,6 +190,7 @@ public class PlatformConsoleController {
             return "redirect:/nodes?m=node+" + name + "+registered";
         } catch (RuntimeException e) {
             model.addAttribute("error", e.getMessage());
+            model.addAttribute("sshPublicKey", sshKey.publicKeyText());
             return "node-form";
         }
     }

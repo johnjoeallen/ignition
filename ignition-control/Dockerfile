@@ -31,6 +31,17 @@ RUN set -eux; \
     chmod +x /usr/local/lib/docker/cli-plugins/docker-compose; \
     docker --version; docker compose version
 
+# ssh:// nodes: use the key ignition-control generates under /work/control/ssh at
+# startup (NodeSshKey) — /root/.ssh may be a read-only mount. Host keys are trusted
+# on first use and remembered in the same persistent dir; keys/known_hosts mounted
+# at /root/.ssh still apply too.
+RUN printf '%s\n' \
+      'Host *' \
+      '  IdentityFile /work/control/ssh/id_ed25519' \
+      '  UserKnownHostsFile /work/control/ssh/known_hosts ~/.ssh/known_hosts' \
+      '  StrictHostKeyChecking accept-new' \
+      > /etc/ssh/ssh_config.d/ignition.conf
+
 WORKDIR /app
 COPY --from=build /ignition-control.jar /app/ignition-control.jar
 

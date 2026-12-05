@@ -44,6 +44,15 @@
           </tbody>
         </table>
       </div>
+
+      <div class="card mt-3" th:if="${!#strings.isEmpty(sshPublicKey)}">
+        <div class="card-body">
+          <h2 class="h6"><i class="bi bi-key"></i> Controller SSH public key</h2>
+          <p class="small text-body-secondary mb-2">For <code>ssh://</code> nodes: authorize this key on the node
+            (<code>scripts/init-node.sh --pubkey "…"</code>, or append it to the node user's <code>authorized_keys</code>).</p>
+          <pre class="mb-0 p-2 border rounded user-select-all" style="white-space:pre-wrap;word-break:break-all" th:text="${sshPublicKey}">ssh-ed25519 AAAA…</pre>
+        </div>
+      </div>
     </main>
   </div>
 </body>
