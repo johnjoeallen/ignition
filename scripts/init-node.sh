@@ -73,7 +73,7 @@ if [ -n "$WG_ADDR$WG_PEER_PUB$WG_PEER_ALLOWED" ]; then
 fi
 
 [ "$(id -u)" -ne 0 ] || die "run as a normal sudo-capable user, not root (the service account is created for you)"
-sudo -v || die "sudo is required"
+sudo -n true 2>/dev/null || sudo -v || die "sudo is required"   # -v alone prompts when any sudoers entry needs a password
 
 APT=0; command -v apt-get >/dev/null && APT=1
 pkg_install() {
