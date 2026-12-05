@@ -383,6 +383,19 @@ public class ZoneConsoleController {
                 + (display.equals(key) ? "" : " (repo and key: " + key + ")") + " — clone it, push, then Release");
     }
 
+    /** Refreshes the platform-owned workflows (deploy, pr-preview) in every repo of the zone. */
+    @PostMapping("/teams/{slug}/apps/reseed")
+    public String reseedWorkflows(@PathVariable String slug) {
+        requireZoneAdmin(slug);
+        var results = zones.reseedWorkflows(slug);
+        long prs = results.stream().filter(r -> r.prUrl() != null).count();
+        long failed = results.stream().filter(ZoneService.RefreshResult::failed).count();
+        return redirect(slug, prs == 0 && failed == 0
+                ? "workflows already up to date"
+                : prs + " PR" + (prs == 1 ? "" : "s") + " open to refresh workflows — merge them in each repo"
+                        + (failed == 0 ? "" : "; " + failed + " failed (see the log)"));
+    }
+
     @PostMapping("/teams/{slug}/repos/release")
     public String release(@PathVariable String slug,
                           @RequestParam(name = "repo") String name,

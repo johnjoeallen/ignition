@@ -85,13 +85,23 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             CHANNEL=dev
             TAG="main-$(printf '%s' "${{ github.sha }}" | cut -c1-12)"
+            VERSION="$TAG"
+            GIT_TAG=""
           else
             CHANNEL=release
             TAG=$(printf '%s' "$GITHUB_REF_NAME" | tr '/' '-')
+            GIT_TAG="$GITHUB_REF_NAME"
+            VERSION="${GIT_TAG#v}"
           fi
           echo "${{ secrets.FORGEJO_TOKEN || github.token }}" \
             | docker login "${{ vars.REGISTRY }}" -u "${{ vars.REGISTRY_USER || github.actor }}" --password-stdin
-          docker build -t "$REPO:${{ github.sha }}" -t "$REPO:$TAG" .
+          # VERSION / GIT_TAG / GIT_SHA / CHANNEL reach the Dockerfile as build
+          # args — declare `ARG VERSION` etc. (after the FROM of the stage that
+          # uses them) to bake them in. Undeclared args are simply ignored.
+          docker build \
+            --build-arg VERSION="$VERSION" --build-arg GIT_TAG="$GIT_TAG" \
+            --build-arg GIT_SHA="${{ github.sha }}" --build-arg CHANNEL="$CHANNEL" \
+            -t "$REPO:${{ github.sha }}" -t "$REPO:$TAG" .
           docker push "$REPO:${{ github.sha }}"
           docker push "$REPO:$TAG"
           echo "IMAGE=$REPO:$TAG" >> "$GITHUB_ENV"

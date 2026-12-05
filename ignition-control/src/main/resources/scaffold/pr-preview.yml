@@ -51,7 +51,11 @@ jobs:
           SHA="${{ github.event.pull_request.head.sha }}"
           echo "${{ secrets.FORGEJO_TOKEN || github.token }}" \
             | docker login "${{ vars.REGISTRY }}" -u "${{ vars.REGISTRY_USER || github.actor }}" --password-stdin
-          docker build -t "$REPO:pr-$N" .
+          # Build args for the Dockerfile: declare `ARG VERSION` etc. to use them.
+          docker build \
+            --build-arg VERSION="pr-$N" --build-arg GIT_TAG="" \
+            --build-arg GIT_SHA="$SHA" --build-arg CHANNEL=preview \
+            -t "$REPO:pr-$N" .
           docker push "$REPO:pr-$N"
           curl -sS --fail-with-body --retry 3 -X POST "${{ vars.CONTROL_URL }}/deploy" \
             -H "Authorization: Bearer ${{ secrets.DEPLOY_TOKEN }}" \

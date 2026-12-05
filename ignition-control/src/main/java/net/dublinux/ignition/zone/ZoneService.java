@@ -959,8 +959,10 @@ public class ZoneService {
         }
         Zone zone = zones.find(slug).orElseThrow(() -> new IllegalStateException("no such zone: " + slug));
 
-        putFile(slug, name, ".forgejo/workflows/deploy.yml", scaffold("deploy.yml"),
-                "ignition: add the deploy workflow");
+        if (!existed) {
+            putFile(slug, name, ".forgejo/workflows/deploy.yml", scaffold("deploy.yml"),
+                    "ignition: add the deploy workflow");
+        }
         putFile(slug, name, "Dockerfile", scaffold("Dockerfile"), "ignition: starter Dockerfile");
         putFile(slug, name, "nginx.conf", scaffold("nginx.conf"), "ignition: starter nginx config");
         putFile(slug, name, "index.html", scaffold("index.html"), "ignition: starter page");
@@ -971,8 +973,12 @@ public class ZoneService {
         putFile(slug, name, ".env", scaffold("app.env"),
                 "ignition: add .env (runtime config, read at the deployed commit)");
         putFile(slug, name, ".gitignore", scaffold("gitignore"), "ignition: add .gitignore");
-        putFile(slug, name, ".forgejo/workflows/pr-preview.yml", scaffold("pr-preview.yml"),
-                "ignition: add the PR-preview workflow (deploy-preview label)");
+        if (!existed) {
+            putFile(slug, name, ".forgejo/workflows/pr-preview.yml", scaffold("pr-preview.yml"),
+                    "ignition: add the PR-preview workflow (deploy-preview label)");
+        } else {
+            refreshWorkflows(slug, name); // existing repo: updates go through a PR, not main
+        }
         ensureLabel(slug, name, "deploy-preview", "3fb950",
                 "Deploy this PR to a throwaway preview environment");
 
@@ -1066,6 +1072,93 @@ public class ZoneService {
             log.warn("zone {}: creating label {} on {} failed ({}): {}",
                     slug, labelName, repo, res.status(), res.message());
         }
+    }
+
+    /** Branch the workflow refresh commits to; one standing PR per repo, reused across re-runs. */
+    static final String REFRESH_BRANCH = "ignition/refresh-workflows";
+    private static final java.util.List<String> MANAGED_WORKFLOWS = java.util.List.of("deploy.yml", "pr-preview.yml");
+
+    /** What a refresh did for one repo. {@code prUrl} is set when a PR is open. */
+    public record RefreshResult(String repo, boolean upToDate, boolean failed, String prUrl) {}
+
+    /**
+     * Brings the platform-owned workflows (deploy, pr-preview) in one repo up to
+     * the current scaffold <em>through a pull request</em> — {@code main} is
+     * protected, and the team should see and merge the change anyway. Creates (or
+     * reuses) {@link #REFRESH_BRANCH} off {@code main}, commits only the files
+     * that differ, and opens a PR if none is open for that branch. Nothing
+     * changed on {@code main} → no branch, no PR.
+     */
+    public RefreshResult refreshWorkflows(String slug, String repo) {
+        String base = "/repos/" + slug + "/" + repo;
+        java.util.Map<String, String> stale = new java.util.LinkedHashMap<>();
+        for (String wf : MANAGED_WORKFLOWS) {
+            String path = ".forgejo/workflows/" + wf;
+            String want = scaffold(wf);
+            if (!repoFile(slug, repo, path, "main").map(want::equals).orElse(false)) {
+                stale.put(path, want);
+            }
+        }
+        if (stale.isEmpty()) {
+            return new RefreshResult(repo, true, false, null);
+        }
+        var br = forgejo.post(slug, base + "/branches",
+                Map.of("new_branch_name", REFRESH_BRANCH, "old_branch_name", "main"));
+        if (!br.ok() && br.status() != 409 && br.status() != 422) { // 409/422: branch already exists — reuse it
+            log.warn("zone {}: refresh branch on {} failed ({}): {}", slug, repo, br.status(), br.message());
+            return new RefreshResult(repo, false, true, null);
+        }
+        for (var e : stale.entrySet()) {
+            if (!putOnBranch(slug, repo, e.getKey(), e.getValue())) {
+                return new RefreshResult(repo, false, true, null);
+            }
+        }
+        var open = pulls(slug, repo).stream().filter(pr -> pr.head().equals(REFRESH_BRANCH)).findFirst();
+        if (open.isPresent()) {
+            return new RefreshResult(repo, false, false, open.get().htmlUrl());
+        }
+        var pr = forgejo.post(slug, base + "/pulls", Map.of(
+                "title", "ignition: refresh deploy workflows", "head", REFRESH_BRANCH, "base", "main",
+                "body", "Updates the platform-owned workflows (`deploy.yml`, `pr-preview.yml`) to the current "
+                        + "Ignition versions — e.g. build args `VERSION`, `GIT_TAG`, `GIT_SHA`, `CHANNEL`. "
+                        + "Merge to pick them up."));
+        if (!pr.ok()) {
+            log.warn("zone {}: opening refresh PR on {} failed ({}): {}", slug, repo, pr.status(), pr.message());
+            return new RefreshResult(repo, false, true, null);
+        }
+        return new RefreshResult(repo, false, false, pr.body().path("html_url").asText(null));
+    }
+
+    /** Creates or updates one file on {@link #REFRESH_BRANCH}; identical content is a no-op. */
+    private boolean putOnBranch(String slug, String repo, String path, String content) {
+        String url = "/repos/" + slug + "/" + repo + "/contents/" + path;
+        var cur = forgejo.get(slug, url + "?ref=" + REFRESH_BRANCH.replace("/", "%2F"));
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("content", Base64.getEncoder().encodeToString(content.getBytes(StandardCharsets.UTF_8)));
+        body.put("message", "ignition: update " + path);
+        body.put("branch", REFRESH_BRANCH);
+        ForgejoClient.Response res;
+        if (cur.ok() && cur.body() != null && cur.body().hasNonNull("sha")) {
+            String existing = new String(Base64.getDecoder().decode(
+                    cur.body().path("content").asText("").replaceAll("\\s", "")), StandardCharsets.UTF_8);
+            if (existing.equals(content)) {
+                return true;
+            }
+            body.put("sha", cur.body().get("sha").asText());
+            res = forgejo.put(slug, url, body);
+        } else {
+            res = forgejo.post(slug, url, body);
+        }
+        if (!res.ok()) {
+            log.warn("zone {}: committing {} to {} on {} failed ({}): {}", slug, path, REFRESH_BRANCH, repo,
+                    res.status(), res.message());
+        }
+        return res.ok();
+    }
+
+    /** Refreshes every repo in the zone (one PR each, where anything is stale). */
+    public java.util.List<RefreshResult> reseedWorkflows(String slug) {
+        return repos(slug).stream().map(r -> refreshWorkflows(slug, r.name())).toList();
     }
 
     private void putFile(String slug, String repo, String path, String content, String message) {

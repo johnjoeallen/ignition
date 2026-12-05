@@ -92,6 +92,12 @@
           <button class="btn btn-accent btn-sm"><i class="bi bi-plus-lg"></i> Create app</button>
         </div>
       </form>
+      <form method="post" th:action="@{/teams/{slug}/apps/reseed(slug=${zoneSlug})}" class="mb-3"
+            th:if="${canManageMembers}">
+        <button class="btn btn-outline-secondary btn-sm"
+                title="Open a PR in each repo that updates its deploy and PR-preview workflows to the current Ignition versions (e.g. new build args)">
+          <i class="bi bi-arrow-repeat"></i> Refresh workflows</button>
+      </form>
       <div class="table-card mb-4">
         <div hidden th:attr="data-app-status-url=@{/teams/{slug}/apps/status(slug=${zoneSlug})}"></div>
         <table class="table table-hover mb-0">
