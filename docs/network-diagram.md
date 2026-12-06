@@ -1,87 +1,86 @@
 # Network diagram
 
-How traffic reaches the Ignition platform as it is actually deployed: a small public **relay** forwards TLS
-untouched down a **WireGuard** tunnel to the **controller** (`ctl-ember`), which is the only place TLS terminates. The
-controller also runs zones itself, and reverse-proxies by hostname to a second, remote **node** (`node-birch`) that
-has no inbound from outside. Every team's stack (a *zone*) runs on one of the two.
+The canonical Ignition setup: one **controller** that runs no zones, and **nodes** that run them. The controller is
+the only machine that accepts inbound traffic and the only place TLS terminates. It reaches the nodes over
+**WireGuard**; the nodes have no inbound from outside. Here two nodes each run one team's stack (a *zone*).
 
-All host names, the domain, addresses and teams are made up (see [Key](#key)).
+All host names, addresses, domains and teams are made up (see [Key](#key)).
 
 ```mermaid
 flowchart TB
     dev(("Developers and<br/>app visitors<br/>(browser, git, docker)"))
     dns["DNS<br/>*.ignition.example → 203.0.113.10<br/>(pre-registered once, any depth)"]
 
-    subgraph relay["Public relay: relay-hub (203.0.113.10)"]
+    subgraph controller["Controller: ctl-ember (203.0.113.10) — runs no zones, the only inbound machine"]
         direction TB
-        sni["nginx SNI proxy :443<br/>TCP passthrough, no TLS here"]
-        wgR["WireGuard wg0<br/>10.44.0.1"]
-        sni --> wgR
+        edge["Traefik edge :443 / :80<br/>terminates TLS<br/>wildcard certs via ACME DNS-01"]
+        sso["SSO gateway (forward-auth)<br/>browser traffic → corp OIDC<br/>git / docker push bypass (token)"]
+        ctl["ignition-control<br/>console, provisioning, deploys<br/>+ PostgreSQL"]
+        wgC["WireGuard wg0<br/>10.77.0.1"]
+        edge --> sso
+        sso -->|"ignition.example"| ctl
+        sso -->|"zone hosts"| wgC
+        ctl -.->|"docker CLI over ssh<br/>via wg0"| wgC
     end
 
-    subgraph ctlnode["Controller + node: ctl-ember (LAN 10.0.0.1) — behind NAT, no public address"]
+    subgraph nodeA["Node: node-aspen (no inbound)"]
         direction TB
-        wgI["WireGuard wg0<br/>10.44.0.11"]
-        tI["Traefik :80 / :443 on 10.44.0.11<br/>terminates TLS, wildcard certs via ACME DNS-01<br/>routes by Host"]
-        ctl["ignition-control :8790<br/>console, provisioning, deploys<br/>+ ignition-postgres"]
+        wgA["WireGuard wg0<br/>10.77.0.11"]
+        tA["Traefik (internal-only)<br/>plain HTTP :80, routes by Host"]
         subgraph zoneFox["zone-team-fox (private network)"]
             direction TB
-            fgI["Forgejo<br/>git, CI, registry<br/>git.team-fox.ignition.example"]
-            rnI["Forgejo runner"]
-            dnI["docker:dind<br/>private build sandbox"]
-            rnI -->|"DOCKER_HOST"| dnI
+            fgA["Forgejo<br/>git, CI, registry<br/>git.team-fox.ignition.example"]
+            rnA["Forgejo runner"]
+            dnA["docker:dind<br/>private build sandbox"]
+            rnA -->|"DOCKER_HOST"| dnA
         end
-        appsI["Deployed apps (traefik-public)<br/>app-team-fox-…<br/>*.apps.team-fox.ignition.example"]
-        wgI --> tI
-        tI -->|"ignition.example"| ctl
-        tI --> fgI
-        tI --> appsI
-        ctl -.->|"local docker socket"| zoneFox
+        appsA["Deployed apps (traefik-public)<br/>app-team-fox-…<br/>*.apps.team-fox.ignition.example"]
+        wgA --> tA
+        tA --> fgA
+        tA --> appsA
     end
 
-    subgraph remnode["Remote node: node-birch (LAN 10.0.0.138) — no inbound from outside"]
+    subgraph nodeB["Node: node-birch (no inbound)"]
         direction TB
-        tS["Traefik (internal-only)<br/>plain HTTP :80, routes by Host<br/>trusts only ctl-ember"]
+        wgB["WireGuard wg0<br/>10.77.0.12"]
+        tB["Traefik (internal-only)<br/>plain HTTP :80, routes by Host"]
         subgraph zoneOwl["zone-team-owl (private network)"]
             direction TB
-            fgS["Forgejo + runner + dind<br/>git.team-owl.ignition.example"]
+            fgB["Forgejo + runner + dind<br/>git.team-owl.ignition.example"]
         end
-        appsS["Deployed apps<br/>*.apps.team-owl.ignition.example"]
-        dockS["Docker daemon<br/>(driven over ssh)"]
-        tS --> fgS
-        tS --> appsS
+        appsB["Deployed apps<br/>*.apps.team-owl.ignition.example"]
+        wgB --> tB
+        tB --> fgB
+        tB --> appsB
     end
 
     dev -->|"1. resolve"| dns
-    dev ==>|"2. HTTPS :443"| sni
-    wgR <==>|"3. encrypted UDP tunnel<br/>ctl-ember dials out, keepalive"| wgI
-    tI ==>|"4. plain HTTP :80<br/>zones on node-birch (Host header kept)"| tS
-    ctl -.->|"ssh ign-mgr@node-birch<br/>docker compose ..."| dockS
+    dev ==>|"2. HTTPS :443"| edge
+    wgC <==>|"3. encrypted UDP tunnel<br/>nodes dial in, no inbound port"| wgA
+    wgC <==>|"3. encrypted UDP tunnel"| wgB
 ```
 
 ## How a request travels
 
 1. A browser asks for a platform hostname (the console, `git.<slug>…`, or an app). The wildcard DNS record points
-   every name, at any depth, at the relay. Provisioning a zone adds no DNS.
-2. The relay's nginx reads the TLS server name (SNI) and passes the connection through, still encrypted, down the
-   WireGuard tunnel to `ctl-ember`. It holds no certificate.
-3. Traefik on `ctl-ember` terminates TLS with a wildcard certificate for the apex plus each zone's subtree (the only
-   place certificates live) and routes by `Host`.
-4. The bare apex goes to `ignition-control` on `ctl-ember`. A zone that lives on `ctl-ember` goes straight to its Forgejo or
-   app container.
-5. A zone that lives on `node-birch` is reverse-proxied from `ctl-ember` over plain HTTP to `node-birch`'s internal-only
-   Traefik, which makes the last hop by `Host` to the zone's Forgejo or app container.
+   every name, at any depth, at the controller. Provisioning a zone adds no DNS.
+2. The Traefik edge on the controller terminates TLS with a wildcard certificate for the apex plus each zone's
+   subtree. It is the only place certificates live.
+3. For browser traffic the SSO gateway checks the session and redirects to the corporate identity provider if
+   needed. `git push` and `docker push` can't do OIDC, so they bypass the gateway and authenticate to Forgejo with
+   a personal access token.
+4. Requests for the bare apex go to `ignition-control` on the controller. Requests for a zone's names are
+   reverse-proxied over WireGuard, as plain HTTP, to the node running that zone.
+5. On the node, an internal-only Traefik makes the last hop by `Host` to the zone's Forgejo or to a deployed app.
 
-`node-birch` only ever *answers*: its Traefik is bound to the LAN and trusts only `ctl-ember`. `ignition-control` also
-drives its Docker daemon over SSH to provision zones and deploy apps there; `ctl-ember`'s own zones use the local
-Docker socket. `node-birch` can later move onto the tunnel (`10.44.0.12`) without touching any zone — see
-[adding a node](adding-a-node.md#upgrading-a-lan-node-to-wireguard-no-rebuild).
+Nodes only ever *answer*: no inbound ports, no public address, so a node can sit behind NAT. `ignition-control`
+also drives each node's Docker daemon over the same tunnel (SSH) to provision zones and deploy apps.
 
 ## Operational notes
 
 - **The controller is the blast radius.** It holds every token, terminates all TLS and drives every node's Docker
   daemon, so lock down its host accordingly.
-- **Behind `ctl-ember`'s Traefik everything is plain HTTP.** The private link to `node-birch` is the security boundary;
+- **Behind the edge everything is plain HTTP.** The WireGuard link is the security boundary;
   never expose a node's Traefik directly.
 - **Zones are isolated from each other by Docker networks** (`zone-<slug>`, one `docker:dind` per zone), but
   deployed apps share one flat `traefik-public` network on their node — a known gap.
@@ -92,8 +91,7 @@ Docker socket. `node-birch` can later move onto the tunnel (`10.44.0.12`) withou
 | Placeholder | Meaning |
 |---|---|
 | `ignition.example` | The base domain Ignition is hosted on (`BASE_DOMAIN`) |
-| `relay-hub`, `203.0.113.10` | The public relay and its address (documentation range) |
-| `ctl-ember`, `10.0.0.1` | The controller, which is also a node; LAN address |
-| `node-birch`, `10.0.0.138` | The remote node; LAN address |
-| `10.44.0.0/24` | The WireGuard network between the relay and `ctl-ember` |
+| `ctl-ember`, `203.0.113.10` | The controller and its address (documentation range) |
+| `node-aspen`, `node-birch` | Nodes, each running one team's zone |
+| `10.77.0.0/24` | The WireGuard network between the controller and its nodes |
 | `team-fox`, `team-owl` | Example team slugs; one `zone-<slug>` stack per team |
