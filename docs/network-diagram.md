@@ -1,97 +1,100 @@
 # Network diagram
 
-How the self-hosted platform is reached from the internet: a public edge server shuttles TLS down a
-WireGuard tunnel to the platform host on the home/office network. Real host names, IP addresses, domains
-and keys are deliberately replaced with roles and placeholders (see [Key](#key)).
+How traffic reaches the Ignition platform: one **controller** is the only machine that accepts inbound
+traffic and the only place TLS terminates; it reverse-proxies by hostname over **WireGuard** to **nodes**
+on a private network with no inbound. Every team's stack (a *zone*) runs on a node.
+
+All host names, addresses, domains and teams below are made up (see [Key](#key)).
 
 ```mermaid
 flowchart TB
-    internet(("Internet<br/>clients"))
+    dev(("Developers and<br/>app visitors<br/>(browser, git, docker)"))
+    dns["DNS<br/>*.ignition.example → 203.0.113.10<br/>(pre-registered once, any depth)"]
 
-    subgraph edge["Internet edge server (single public IPv4)"]
+    subgraph controller["Controller: ctl-ember (203.0.113.10) — the only inbound machine"]
         direction TB
-        nginx["nginx stream<br/>SNI router on public :443<br/>(does not terminate TLS)"]
-        apache["Apache<br/>loopback :443, public :80<br/>(unrelated existing sites)"]
-        wgE["WireGuard wg0<br/>&lt;WG_EDGE_IP&gt;<br/>listens UDP &lt;WG_PORT&gt;"]
-        misc["Mail and SSH<br/>(untouched)"]
-        nginx -->|"any other SNI"| apache
-        nginx -->|"SNI matches platform domain<br/>raw TLS, to &lt;WG_PLATFORM_IP&gt;:443"| wgE
+        edge["Traefik edge :443 / :80<br/>terminates TLS<br/>wildcard certs via ACME DNS-01"]
+        sso["SSO gateway (forward-auth)<br/>browser traffic → corp OIDC<br/>git / docker push bypass (token)"]
+        ctl["ignition-control<br/>console, provisioning, deploys<br/>+ PostgreSQL"]
+        wgC["WireGuard wg0<br/>10.77.0.1"]
+        edge --> sso
+        sso -->|"ignition.example"| ctl
+        sso -->|"zone hosts"| wgC
+        ctl -.->|"docker CLI over<br/>ssh / tcp, via wg0"| wgC
     end
 
-    subgraph platform["Platform host (current): router appliance, nftables forward policy DROP"]
+    subgraph nodeA["Node: node-aspen (no inbound)"]
         direction TB
-        wgP["WireGuard wg0<br/>&lt;WG_PLATFORM_IP&gt;<br/>dials OUT to the edge"]
-        fw{{"nftables forward allow-list<br/>wg0 and lan0 to docker bridges<br/>docker bridges to wan0 / wwan0"}}
-        lan["lan0<br/>LAN clients<br/>(name overrides in hosts file)"]
-        up["wan0 and wwan0<br/>outbound uplinks"]
-        ts["Tailscale"]
-
-        subgraph docker["Docker"]
+        wgA["WireGuard wg0<br/>10.77.0.11"]
+        tA["Traefik (internal-only)<br/>plain HTTP, routes by Host"]
+        subgraph zoneFox["zone-team-fox (private network)"]
             direction TB
-            traefik["Traefik edge :80/:443<br/>routes by hostname<br/>TLS via ACME DNS-01"]
-            ctl["Platform control plane<br/>+ PostgreSQL"]
-            apps["Deployed apps<br/>(network traefik-public)"]
-            subgraph zone["zone-&lt;slug&gt; stack, one per team (private network)"]
-                forgejo["Forgejo<br/>git, CI, registry"]
-                runner["Forgejo runner"]
-                dind["docker:dind<br/>private build engine"]
-                runner -->|"DOCKER_HOST"| dind
-            end
+            fgA["Forgejo<br/>git, CI, registry<br/>git.team-fox.ignition.example"]
+            rnA["Forgejo runner"]
+            dnA["docker:dind<br/>private build sandbox"]
+            rnA -->|"DOCKER_HOST"| dnA
         end
-
-        wgP --> fw
-        lan --> fw
-        fw --> traefik
-        traefik --> ctl
-        traefik --> forgejo
-        traefik --> apps
-        docker -.->|"container egress"| up
+        appsA["Deployed apps<br/>(traefik-public)<br/>app-team-fox-…<br/>*.apps.team-fox.ignition.example"]
+        wgA --> tA
+        tA --> fgA
+        tA --> appsA
     end
 
-    subgraph legacy["Legacy host (previous platform host)"]
-        old["Old platform stack<br/>left running but orphaned<br/>no WireGuard, not routed to"]
+    subgraph nodeB["Node: node-birch (no inbound)"]
+        direction TB
+        wgB["WireGuard wg0<br/>10.77.0.12"]
+        tB["Traefik (internal-only)<br/>plain HTTP, routes by Host"]
+        subgraph zoneOwl["zone-team-owl (private network)"]
+            direction TB
+            fgB["Forgejo + runner + dind<br/>git.team-owl.ignition.example"]
+        end
+        appsB["Deployed apps<br/>*.apps.team-owl.ignition.example"]
+        wgB --> tB
+        tB --> fgB
+        tB --> appsB
     end
 
-    internet -->|"HTTPS :443"| nginx
-    wgE <==>|"encrypted UDP tunnel<br/>platform host dials out,<br/>no inbound port on its router"| wgP
-    legacy -. "former tunnel peer<br/>(WireGuard identity moved<br/>to the platform host)" .-> wgE
-
-    classDef dead stroke-dasharray: 5 5,opacity:0.6
-    class legacy,old dead
+    dev -->|"1. resolve"| dns
+    dev ==>|"2. HTTPS :443"| edge
+    wgC <==>|"encrypted UDP tunnel<br/>nodes dial in, no inbound port"| wgA
+    wgC <==>|"encrypted UDP tunnel"| wgB
 ```
 
 ## How a request travels
 
-1. A browser asks for a platform hostname. DNS points it at the edge server's public address.
-2. nginx on the edge reads the **SNI** from the TLS handshake without decrypting anything. Names under the
-   platform domain go into the tunnel; every other name goes to Apache on loopback, so the existing sites keep
-   working unchanged.
-3. The raw TLS stream crosses the WireGuard tunnel to the platform host. The platform host initiated the
-   tunnel, so it needs no inbound port forwarded on its own router.
-4. On the platform host the packet passes the nftables forward allow-list (the `wg0` rule), reaches Traefik, and
-   is routed by hostname to the control plane, a team's Forgejo, or a deployed app.
-5. TLS is terminated by Traefik on the platform host with a certificate it obtained itself, so the edge server
-   never holds a key or sees plaintext.
+1. A browser asks for a platform hostname (the console, `git.<slug>…`, or an app). The wildcard DNS record points
+   every name, at any depth, at the controller. Provisioning a zone adds no DNS.
+2. The Traefik edge on the controller terminates TLS with a wildcard certificate for the apex plus each zone's
+   subtree. It is the only place certificates live.
+3. For browser traffic the SSO gateway checks the session and redirects to the corporate identity provider if
+   needed. `git push` and `docker push` can't do OIDC, so they bypass the gateway and authenticate to Forgejo with
+   a personal access token.
+4. Requests for the bare apex go to `ignition-control` on the controller. Requests for a zone's names are
+   reverse-proxied over WireGuard to the node running that zone.
+5. On the node, an internal-only Traefik (plain HTTP, no certificates) makes the last hop by `Host` to the zone's
+   Forgejo or to a deployed app container.
 
-LAN clients skip the edge entirely: they resolve platform names to the platform host's LAN address (hosts-file
-overrides) and enter through `lan0`.
+Nodes only ever *answer*: they have no inbound ports and no public address, so a node can sit behind NAT.
+`ignition-control` also drives each node's Docker daemon (over the same private link) to provision zones and
+deploy apps.
 
 ## Operational notes
 
-- The platform host's **forward chain defaults to drop**. Three allow rules matter: `lan0` and `wg0` into the
-  Docker bridges, and Docker bridges out to the uplinks. If the `wg0` rule is missing, traffic arriving through
-  the edge silently black-holes while LAN access still works.
-- **Reloading nftables flushes Docker's chains.** Restart Docker after any nftables change, or new networks
-  fail to create.
-- The WireGuard identity (key pair and tunnel address) was carried from the legacy host to the platform host, so
-  the edge server's peer entry did not change.
+- **The controller is the blast radius.** It holds every token, terminates all TLS and drives every node's Docker
+  daemon, so lock down its host accordingly.
+- **Behind the edge everything is plain HTTP.** The WireGuard link is the security boundary; never expose a node's
+  Traefik directly.
+- **Zones are isolated from each other by Docker networks** (`zone-<slug>`, one `docker:dind` per zone), but
+  deployed apps share one flat `traefik-public` network on their node — a known gap.
+- See [exposure](exposure.md) for DNS, certificates and SSO in detail.
 
 ## Key
 
 | Placeholder | Meaning |
 |---|---|
-| `<WG_EDGE_IP>` | Tunnel address of the edge server |
-| `<WG_PLATFORM_IP>` | Tunnel address of the platform host (same /24 as the edge) |
-| `<WG_PORT>` | UDP port the edge server listens on for WireGuard |
-| `<slug>` | A team's identifier; one `zone-<slug>` stack per team |
-| Platform domain | The dedicated domain whose names are routed into the tunnel |
+| `ignition.example` | The base domain Ignition is hosted on (`BASE_DOMAIN`) |
+| `203.0.113.10` | The controller's public address (documentation range) |
+| `10.77.0.0/24` | The WireGuard network between the controller and its nodes |
+| `ctl-ember` | The controller host |
+| `node-aspen`, `node-birch` | Nodes, each running some teams' zones |
+| `team-fox`, `team-owl` | Example team slugs; one `zone-<slug>` stack per team |
