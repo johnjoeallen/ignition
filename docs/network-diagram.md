@@ -26,41 +26,61 @@ flowchart TB
     subgraph nodeA["Node: node-aspen (no inbound)"]
         direction TB
         wgA["WireGuard wg0<br/>10.77.0.11"]
-        tA["Traefik (internal-only)<br/>plain HTTP :80, routes by Host"]
-        subgraph zoneFox["zone-team-fox (private network)"]
+        tA["Traefik (internal-only)<br/>plain HTTP :80, routes by Host<br/>trusts only the controller"]
+        dockA["Docker daemon<br/>driven by ignition-control over ssh"]
+        wtA["Watchtower<br/>auto-pulls new app images"]
+        subgraph zoneFox["zone-team-fox (private network, one compose project)"]
             direction TB
             fgA["Forgejo<br/>git, CI, registry<br/>git.team-fox.ignition.example"]
             rnA["Forgejo runner"]
             dnA["docker:dind<br/>private build sandbox"]
             rnA -->|"DOCKER_HOST"| dnA
         end
-        appsA["Deployed apps (traefik-public)<br/>app-team-fox-…<br/>*.apps.team-fox.ignition.example"]
+        subgraph appsA["Deployed apps (compose project app-team-fox-<name>, traefik-public)"]
+            direction TB
+            webA["web service<br/>*.apps.team-fox.ignition.example<br/>*.dev.team-fox.ignition.example"]
+            dbA["DB / cache sidecars<br/>private app network, no router"]
+            webA --> dbA
+        end
         wgA --> tA
         tA --> fgA
-        tA --> appsA
+        tA --> webA
+        fgA -.->|"image pull"| webA
+        wtA -.->|"polls registry"| webA
     end
 
     subgraph nodeB["Node: node-birch (no inbound)"]
         direction TB
         wgB["WireGuard wg0<br/>10.77.0.12"]
-        tB["Traefik (internal-only)<br/>plain HTTP :80, routes by Host"]
-        subgraph zoneOwl["zone-team-owl (private network)"]
+        tB["Traefik (internal-only)<br/>plain HTTP :80, routes by Host<br/>trusts only the controller"]
+        dockB["Docker daemon<br/>driven by ignition-control over ssh"]
+        wtB["Watchtower<br/>auto-pulls new app images"]
+        subgraph zoneOwl["zone-team-owl (private network, one compose project)"]
             direction TB
             fgB["Forgejo<br/>git, CI, registry<br/>git.team-owl.ignition.example"]
             rnB["Forgejo runner"]
             dnB["docker:dind<br/>private build sandbox"]
             rnB -->|"DOCKER_HOST"| dnB
         end
-        appsB["Deployed apps (traefik-public)<br/>app-team-owl-…<br/>*.apps.team-owl.ignition.example"]
+        subgraph appsB["Deployed apps (compose project app-team-owl-<name>, traefik-public)"]
+            direction TB
+            webB["web service<br/>*.apps.team-owl.ignition.example<br/>*.dev.team-owl.ignition.example"]
+            dbB["DB / cache sidecars<br/>private app network, no router"]
+            webB --> dbB
+        end
         wgB --> tB
         tB --> fgB
-        tB --> appsB
+        tB --> webB
+        fgB -.->|"image pull"| webB
+        wtB -.->|"polls registry"| webB
     end
 
     dev -->|"1. resolve"| dns
     dev ==>|"2. HTTPS :443"| edge
     wgC <==>|"3. encrypted UDP tunnel<br/>nodes dial in, no inbound port"| wgA
     wgC <==>|"3. encrypted UDP tunnel"| wgB
+    ctl -.->|"4. docker compose ... (ssh over wg0)"| dockA
+    ctl -.->|"4. docker compose ... (ssh over wg0)"| dockB
 ```
 
 ## How a request travels
