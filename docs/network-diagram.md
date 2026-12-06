@@ -5,7 +5,7 @@ WireGuard tunnel to the platform host on the home/office network. Real host name
 and keys are deliberately replaced with roles and placeholders (see [Key](#key)).
 
 ```mermaid
-flowchart LR
+flowchart TB
     internet(("Internet<br/>clients"))
 
     subgraph edge["Internet edge server (single public IPv4)"]
