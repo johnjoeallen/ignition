@@ -46,9 +46,12 @@ flowchart TB
         tB["Traefik (internal-only)<br/>plain HTTP :80, routes by Host"]
         subgraph zoneOwl["zone-team-owl (private network)"]
             direction TB
-            fgB["Forgejo + runner + dind<br/>git.team-owl.ignition.example"]
+            fgB["Forgejo<br/>git, CI, registry<br/>git.team-owl.ignition.example"]
+            rnB["Forgejo runner"]
+            dnB["docker:dind<br/>private build sandbox"]
+            rnB -->|"DOCKER_HOST"| dnB
         end
-        appsB["Deployed apps<br/>*.apps.team-owl.ignition.example"]
+        appsB["Deployed apps (traefik-public)<br/>app-team-owl-…<br/>*.apps.team-owl.ignition.example"]
         wgB --> tB
         tB --> fgB
         tB --> appsB
