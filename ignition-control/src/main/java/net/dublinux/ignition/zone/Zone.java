@@ -81,6 +81,7 @@ public class Zone {
 
     public java.util.UUID createdBy() { return createdBy; }
 
+    public void setFootprint(double cpus, double memGb) { this.zoneCpus = cpus; this.zoneMemGb = memGb; }
     public void setNode(String node) { this.node = node; }
     public void setVisibility(Visibility visibility) { this.visibility = visibility; }
     public void setCreatedBy(java.util.UUID createdBy) { this.createdBy = createdBy; }

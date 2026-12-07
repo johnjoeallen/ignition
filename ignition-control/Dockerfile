@@ -15,6 +15,11 @@ COPY src ./src
 RUN mvn -q -B -e -DskipTests -Dgit.commit=${GIT_SHA} package && cp target/ignition-control.jar /ignition-control.jar
 
 FROM eclipse-temurin:21-jre
+# The release tag without the v (1.2.3), or main-<sha> for a non-tag build — set by CI
+# (see ../.github/workflows/image.yml). Shown in the sidebar and polled by pages to spot
+# a newer deploy. Empty for a local build: falls back to the Maven version.
+ARG VERSION=
+ENV APP_VERSION=$VERSION
 ARG DOCKER_CLI_VERSION=27.3.1
 ARG COMPOSE_VERSION=2.29.7
 RUN set -eux; \

@@ -26,8 +26,11 @@ public class RenderService {
     private final ComposeTemplate templates;
     private final IgnitionProperties props;
     private final NodeRepository nodes;
+    private final net.dublinux.ignition.zone.QuotaService quotas;
 
-    public RenderService(ComposeTemplate templates, IgnitionProperties props, NodeRepository nodes) {
+    public RenderService(ComposeTemplate templates, IgnitionProperties props, NodeRepository nodes,
+                         net.dublinux.ignition.zone.QuotaService quotas) {
+        this.quotas = quotas;
         this.templates = templates;
         this.props = props;
         this.nodes = nodes;
@@ -51,16 +54,16 @@ public class RenderService {
 
     /** {@code <work>/zones/<slug>/docker-compose.yml} — returns its path. */
     public Path zoneCompose(Zone zone) {
-        Quotas q = props.getQuotas();
+        var q = quotas.limits(zone.slug());
         Map<String, String> vars = new LinkedHashMap<>();
         vars.put("ZONE_SLUG", zone.slug());
         vars.put("BASE_DOMAIN", zone.baseDomain());
-        vars.put("CPU_FORGEJO", num(q.getCpuForgejo()));
-        vars.put("MEM_FORGEJO", q.getMemForgejo());
-        vars.put("CPU_DIND", num(q.getCpuDind()));
-        vars.put("MEM_DIND", q.getMemDind());
-        vars.put("CPU_RUNNER", num(q.getCpuRunner()));
-        vars.put("MEM_RUNNER", q.getMemRunner());
+        vars.put("CPU_FORGEJO", num(q.cpuForgejo()));
+        vars.put("MEM_FORGEJO", q.memForgejo());
+        vars.put("CPU_DIND", num(q.cpuDind()));
+        vars.put("MEM_DIND", q.memDind());
+        vars.put("CPU_RUNNER", num(q.cpuRunner()));
+        vars.put("MEM_RUNNER", q.memRunner());
         boolean internal = nodes.findById(zone.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false);
         vars.put("GIT_ENTRYPOINT", internal ? "web" : "websecure");
         vars.put("GIT_TLS_LABELS", internal ? "" : gitTlsLabels(zone.slug(), zone.baseDomain()));

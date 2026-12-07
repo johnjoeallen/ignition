@@ -31,7 +31,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/error",
                                 "/login", "/logout", "/setup", "/setup/**",
                                 "/signup", "/activate", "/forgot", "/reset", "/api/activation/resend",
-                                "/css/**", "/js/**", "/vendor/**", "/img/**", "/favicon.ico").permitAll()
+                                "/api/version", "/css/**", "/js/**", "/vendor/**", "/img/**", "/favicon.ico").permitAll()
                         .requestMatchers(HttpMethod.POST, "/deploy", "/undeploy").hasRole("DEPLOY")
                         // The landing page every login redirects to — has to be reachable by
                         // anyone signed in (not just platform admins), or a member with no
