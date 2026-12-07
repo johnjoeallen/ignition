@@ -393,7 +393,7 @@
                         class="d-inline"
                         onsubmit="return confirm('Merge the PR for issue #' + this.action.split('/issues/')[1].split('/')[0] + '? This closes the issue too.')">
                     <input type="hidden" name="title" th:value="${i.title}">
-                    <button class="btn btn-sm btn-outline-secondary" th:disabled="${!i.prMergeable}">Merge</button>
+                    <button class="btn btn-sm btn-outline-secondary" th:attr="data-merge-pr=${i.prNumber}" th:disabled="${!i.prMergeable}">Merge</button>
                   </form>
                   <form th:if="${i.prNumber != null}" method="post"
                         th:action="@{/teams/{slug}/repos/{repo}/issues/{n}/close(slug=${zoneSlug},repo=${repoName},n=${i.number})}"
@@ -509,5 +509,25 @@
       </div>
     </main>
   </div>
+  <script th:inline="javascript">
+    // Mergeability changes after the page loads (Forgejo is still computing it,
+    // or a push lands) — re-check every 30s and flip the Merge buttons.
+    (function () {
+      var url = /*[[@{/teams/{slug}/repos/{repo}/pulls/status(slug=${zoneSlug},repo=${repoName})}]]*/ '';
+      setInterval(function () {
+        if (document.hidden || !document.querySelector('[data-merge-pr]')) return;
+        fetch(url, {headers: {Accept: 'application/json'}, credentials: 'same-origin'})
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (st) {
+            if (!st) return;
+            document.querySelectorAll('[data-merge-pr]').forEach(function (b) {
+              var m = st[b.getAttribute('data-merge-pr')];
+              if (m !== undefined) b.disabled = !m;
+            });
+          })
+          .catch(function () {});
+      }, 30000);
+    })();
+  </script>
 </body>
 </html>

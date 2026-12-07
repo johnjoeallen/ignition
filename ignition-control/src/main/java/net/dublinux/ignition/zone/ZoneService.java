@@ -684,8 +684,43 @@ public class ZoneService {
                 String title = i.path("title").asText("");
                 out.add(new IssueView(number, title, i.path("html_url").asText(""), issueBranch(number, title)));
             }
+            ensureIssueBranches(slug, repo, out);
         }
         return out;
+    }
+
+    /**
+     * An open issue always has its branch — but a re-opened issue doesn't:
+     * closing one deletes the branch (see {@link #closePrForIssue}), and
+     * Forgejo's own reopen doesn't bring it back. Nothing tells us about a
+     * reopen (no webhook), so this runs whenever open issues are listed:
+     * one branch-list call, and any open issue whose derived branch is
+     * missing gets it created off {@code main}. Best-effort, as the bot —
+     * a failure is logged and retried on the next listing.
+     */
+    private void ensureIssueBranches(String slug, String repo, List<IssueView> open) {
+        if (open.isEmpty()) {
+            return;
+        }
+        var res = forgejo.get(slug, "/repos/%s/%s/branches?limit=100".formatted(slug, repo));
+        if (!res.ok() || res.body() == null || !res.body().isArray()) {
+            return; // can't tell what exists — don't guess
+        }
+        java.util.Set<String> existing = new java.util.HashSet<>();
+        res.body().forEach(b -> existing.add(b.path("name").asText("")));
+        for (IssueView i : open) {
+            if (existing.contains(i.branchName())) {
+                continue;
+            }
+            var created = forgejo.post(slug, "/repos/%s/%s/branches".formatted(slug, repo),
+                    Map.of("new_branch_name", i.branchName(), "old_branch_name", "main"));
+            if (created.ok()) {
+                log.info("zone {}: recreated missing branch {} for open issue #{} on {}", slug, i.branchName(), i.number(), repo);
+            } else {
+                log.warn("zone {}: open issue #{} on {} has no branch {} and recreating it failed: {}",
+                        slug, i.number(), repo, i.branchName(), created.message());
+            }
+        }
     }
 
     /**

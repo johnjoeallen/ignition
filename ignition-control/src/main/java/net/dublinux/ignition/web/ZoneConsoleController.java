@@ -418,6 +418,15 @@ public class ZoneConsoleController {
     public record IssueRow(int number, String title, String htmlUrl, String branchName,
                            Integer prNumber, String prHtmlUrl, boolean prMergeable) {}
 
+    /** Polling payload for the repo page: PR number -> whether its Merge button should be enabled. */
+    @GetMapping("/teams/{slug}/repos/{repo}/pulls/status")
+    @ResponseBody
+    public Map<Integer, Boolean> pullStatus(@PathVariable String slug, @PathVariable String repo) {
+        Map<Integer, Boolean> out = new java.util.LinkedHashMap<>();
+        zones.pulls(slug, repo).forEach(p -> out.put(p.number(), p.mergeable()));
+        return out;
+    }
+
     /** A repo's own page, managed entirely through its issues — see {@link net.dublinux.ignition.zone.ZoneService#createIssue}. */
     @GetMapping("/teams/{slug}/repos/{repo}")
     public String repo(@PathVariable String slug, @PathVariable String repo, Model model) {
