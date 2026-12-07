@@ -357,20 +357,29 @@
           (<code>&lt;number&gt;-&lt;title, slugified&gt;</code>) off <code>main</code>; <b>PR</b> opens a pull request
           for that branch back into <code>main</code>; <b>merge</b> merges it and closes the issue. Every action is
           done as <b>you</b> — your own git login, not the team's shared bot.</p>
-        <form method="post" th:action="@{/teams/{slug}/repos/{repo}/issues(slug=${zoneSlug},repo=${repoName})}"
-              class="row g-2 align-items-end mb-3">
-          <div class="col-auto">
-            <label class="form-label small mb-1">title</label>
-            <input class="form-control form-control-sm" name="title" required style="min-width:16rem">
+        <button class="btn btn-accent btn-sm mb-3" type="button" data-bs-toggle="offcanvas" data-bs-target="#openIssuePanel">
+          <i class="bi bi-plus-lg"></i> Open issue</button>
+        <div class="offcanvas offcanvas-end" tabindex="-1" id="openIssuePanel" style="width:min(40rem,100vw)">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title">Open issue</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
           </div>
-          <div class="col-auto">
-            <label class="form-label small mb-1">description</label>
-            <input class="form-control form-control-sm" name="body" style="min-width:20rem">
-          </div>
-          <div class="col-auto">
-            <button class="btn btn-accent btn-sm"><i class="bi bi-plus-lg"></i> Open issue</button>
-          </div>
-        </form>
+          <form method="post" th:action="@{/teams/{slug}/repos/{repo}/issues(slug=${zoneSlug},repo=${repoName})}"
+                class="offcanvas-body d-flex flex-column gap-3">
+            <div>
+              <label class="form-label small mb-1" for="issueTitle">Title</label>
+              <input class="form-control" id="issueTitle" name="title" required>
+            </div>
+            <div>
+              <label class="form-label small mb-1" for="issueBody">Description <span class="text-body-secondary">(markdown)</span></label>
+              <textarea class="form-control font-monospace" id="issueBody" name="body" rows="12" data-md-editor></textarea>
+            </div>
+            <div class="text-end">
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="offcanvas">Cancel</button>
+              <button class="btn btn-accent btn-sm"><i class="bi bi-plus-lg"></i> Open issue</button>
+            </div>
+          </form>
+        </div>
         <div class="table-card mb-3">
           <table class="table table-hover mb-0">
             <thead><tr><th>#</th><th>title</th><th>branch</th><th></th></tr></thead>
@@ -509,6 +518,7 @@
       </div>
     </main>
   </div>
+  <script src="/js/md-editor.js"></script>
   <script th:inline="javascript">
     // Mergeability changes after the page loads (Forgejo is still computing it,
     // or a push lands) — re-check every 30s and flip the Merge buttons.
