@@ -420,3 +420,10 @@ command's stdout.
    confirmed today's `release()`/deploy-from-main endpoints have **no**
    `requireZoneAdmin()` call at all, so any team member can already ship to
    `.apps.` production. Not started.
+10. **`develop` → `main` release flow — proposal only.** See
+   [RELEASE-FLOW-DESIGN.md](RELEASE-FLOW-DESIGN.md): all merges go to
+   `develop` (`X.Y.Z-SNAPSHOT`); a release is a PR `develop` → `main` that
+   sets the version to the chosen bump, then a tag and a back-merge branch
+   from `main` that moves `develop` to the next SNAPSHOT; **Deploy from
+   develop** replaces Deploy from main. Persisted `release_run` state machine
+   so a half-finished release can be resumed. Not started.
