@@ -27,6 +27,10 @@ class TeamsPageRenderTest {
     }
 
     private static String render(Zone zone, Availability a, ForgejoUpgrade last, String open) {
+        return render(zone, a, last, open, List.of("node-1", "node-2"));
+    }
+
+    private static String render(Zone zone, Availability a, ForgejoUpgrade last, String open, List<String> nodes) {
         var resolver = new ClassLoaderTemplateResolver();
         resolver.setPrefix("templates/");
         resolver.setSuffix(".html");
@@ -45,7 +49,9 @@ class TeamsPageRenderTest {
         ctx.setVariable("zones", List.of(zone));
         ctx.setVariable("myRoles", Map.<String, ZoneMember.Role>of());
         ctx.setVariable("provisioning", Map.of());
-        ctx.setVariable("nodeNames", List.of("node-1"));
+        ctx.setVariable("nodeNames", nodes);
+        ctx.setVariable("nodeRows", nodes.stream().map(n -> new net.dublinux.ignition.web.PlatformConsoleController.NodeRow(
+                new net.dublinux.ignition.node.Node(n, "local", 8, 16, List.of(), net.dublinux.ignition.node.Node.State.ACTIVE), 3, 4, 1)).toList());
         ctx.setVariable("openUpgrade", open);
         ctx.setVariable("upgradable", Map.of(zone.slug(), a));
         ctx.setVariable("lastUpgrade", last == null ? Map.<String, ForgejoUpgrade>of() : Map.of(zone.slug(), last));
@@ -145,5 +151,31 @@ class TeamsPageRenderTest {
         int form = html.indexOf("data-upgrade-form");
         String tag = html.substring(html.lastIndexOf("<form", form), html.indexOf(">", form));
         assertThat(tag).contains("data-confirm=").doesNotContain("onsubmit");
+    }
+
+    /** Controls live in a per-team collapsible row; Move opens a dialog that lists every node but the current one. */
+    @Test
+    void controlsLiveInAnExpandablePanelAndMoveListsTheOtherNodes() throws Exception {
+        String html = render(zone("a:11"), new Availability(true, "r", "a:11", "a:15.0"), null);
+        assertThat(html).contains("data-bs-target=\"#ctl-qb\"").contains("id=\"ctl-qb\"");
+        assertThat(html).doesNotContain("Manage");
+        assertThat(html.indexOf("team-expander\" data-team-toggle")).isLessThan(html.indexOf("fw-semibold"));   // expander left of the name
+        int panel = html.indexOf("id=\"ctl-qb\"");
+        assertThat(html.indexOf("Upgrade git")).isGreaterThan(panel);
+        assertThat(html.indexOf("Destroy")).isGreaterThan(panel);
+        // the strip shows more than buttons
+        assertThat(html.substring(panel)).contains("code.forgejo.org/forgejo/runner:13").contains("apps.qb.ignition.example");
+        // no inline node drop-down any more; one shared dialog carries every node, the page script hides the current one
+        assertThat(html).doesNotContain("data-move-form");
+        assertThat(html).containsPattern("data-move-open[^>]*data-move-team=\"qb\"[^>]*data-move-from=\"node-1\"");
+        assertThat(html).contains("id=\"moveModal\"").contains("data-node=\"node-1\"").contains("data-node=\"node-2\"");
+        assertThat(html).containsPattern("<input[^>]*name=\"node\"[^>]*value=\"node-2\"");
+    }
+
+    @Test
+    void moveIsDisabledWhenThereIsNoOtherNode() throws Exception {
+        // the fixture has two nodes; a single one must leave Move off
+        String html = render(zone("a:11"), new Availability(true, "r", "a:11", "a:15.0"), null, "", List.of("node-1"));
+        assertThat(html).containsPattern("data-move-open[^>]*disabled");
     }
 }

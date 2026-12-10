@@ -16,17 +16,32 @@
       </div>
       <div class="alert alert-success" th:if="${param.m != null}" th:text="${#strings.replace(param.m[0],'+',' ')}">ok</div>
 
+      <style>
+        .team-expander { border: 0; background: none; padding: 0 .35rem 0 0; color: var(--bs-secondary-color); line-height: 1; }
+        .team-expander:hover { color: var(--bs-body-color); }
+        .team-expander .bi { display: inline-block; transition: transform .15s; }
+        .team-expander[aria-expanded="true"] .bi { transform: rotate(90deg); }
+        .team-facts > div { display: flex; gap: .75rem; }
+        .team-facts dt { flex: 0 0 4.5rem; font-weight: 500; color: var(--bs-secondary-color); }
+        .team-facts dd { margin: 0; }
+      </style>
       <div class="table-card" th:if="${not zones.isEmpty()}">
         <table class="table table-hover mb-0">
           <thead>
             <tr>
               <th>team</th><th>your role</th><th>node</th><th>footprint</th><th>status</th><th>forge</th>
-              <th th:if="${isPlatformAdmin}"></th>
             </tr>
           </thead>
           <tbody>
-            <tr th:each="z : ${zones}">
-              <td><a class="fw-semibold" th:href="@{/teams/{slug}(slug=${z.slug})}" th:text="${z.slug}">quantum-badgers</a></td>
+            <th:block th:each="z : ${zones}">
+            <tr>
+              <td class="text-nowrap">
+                <button type="button" th:if="${isPlatformAdmin}" class="team-expander" data-team-toggle
+                        data-bs-toggle="collapse"
+                        th:attr="data-bs-target='#ctl-' + ${z.slug}, aria-controls='ctl-' + ${z.slug}, aria-expanded=${openUpgrade == z.slug}"
+                        th:title="'Controls for ' + ${z.slug}" aria-label="Show this team's controls"><i class="bi bi-chevron-right"></i></button>
+                <a class="fw-semibold" th:href="@{/teams/{slug}(slug=${z.slug})}" th:text="${z.slug}">quantum-badgers</a>
+              </td>
               <td>
                 <span class="badge" th:if="${myRoles.get(z.slug) != null}"
                       th:classappend="${myRoles.get(z.slug).name() == 'ZONE_ADMIN'} ? 'text-bg-success' : 'text-bg-secondary'"
@@ -54,36 +69,50 @@
                   </th:block>
                 </div>
               </td>
-              <td class="text-end text-nowrap" th:if="${isPlatformAdmin}">
-                <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
-                <th:block th:with="a=${upgradable.get(z.slug)}, u=${lastUpgrade.get(z.slug)}">
-                  <button type="button" th:if="${u != null and (u.state.active() or !u.acknowledged)}"
-                          class="btn btn-sm btn-outline-secondary" th:attr="data-ug-open=${z.slug}">Progress</button>
-                  <form th:if="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
-                        th:action="@{'/teams/' + ${z.slug} + '/git-upgrade/cancel'}" class="d-inline">
-                    <button class="btn btn-sm btn-outline-warning" title="Stop waiting for the team's CI jobs; nothing has been changed">Cancel upgrade</button>
-                  </form>
-                  <form th:unless="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
-                        th:action="@{'/teams/' + ${z.slug} + '/git-upgrade'}" class="d-inline" data-upgrade-form
-                        th:attr="data-confirm=${a.patch
-                            ? 'Update ' + z.slug + ' to the newest Forgejo ' + #strings.substringAfter(a.target, ':') + ' patch? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'
-                            : 'Upgrade ' + z.slug + ' to Forgejo ' + #strings.substringAfter(a.target, ':') + '? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes and everyone is signed out once. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'}">
-                    <button class="btn btn-sm btn-outline-secondary" th:disabled="${!a.available}" th:title="${a.reason}">Upgrade git</button>
-                  </form>
-                </th:block>
-                <form method="post" th:action="@{'/teams/' + ${z.slug} + '/move'}" class="d-inline">
-                  <select name="node" class="form-select form-select-sm d-inline-block w-auto">
-                    <option th:each="n : ${nodeNames}" th:value="${n}" th:text="${n}"
-                            th:disabled="${n == z.node}">node</option>
-                  </select>
-                  <button class="btn btn-sm btn-outline-secondary">Move</button>
-                </form>
-                <form method="post" th:action="@{'/teams/' + ${z.slug} + '/destroy'}" class="d-inline"
-                      onsubmit="return confirm('Destroy team ' + this.action.split('/teams/')[1].split('/')[0] + ' and every app it deployed?')">
-                  <button class="btn btn-sm btn-outline-danger">Destroy</button>
-                </form>
+            </tr>
+            <tr class="collapse team-controls" th:if="${isPlatformAdmin}" th:id="'ctl-' + ${z.slug}"
+                th:classappend="${openUpgrade == z.slug} ? 'show'">
+              <td colspan="6" class="bg-body-tertiary ps-5">
+                <div class="row g-3 py-1">
+                  <dl class="col-md-8 mb-0 small team-facts">
+                    <div><dt>Git</dt>
+                      <dd><span th:text="${z.gitPublic} ? 'public — anyone can browse public repos' : 'private — sign-in required'">private</span>;
+                          new repos start <span th:text="${z.repoDefaultPublic} ? 'public' : 'private'">private</span></dd></div>
+                    <div><dt>Forgejo</dt><dd class="text-break" th:text="${z.forgejoImage}">codeberg.org/forgejo/forgejo:15.0</dd></div>
+                    <div><dt>Runner</dt><dd class="text-break" th:text="${z.runnerImage}">code.forgejo.org/forgejo/runner:13</dd></div>
+                    <div><dt>Apps</dt><dd class="text-break">*.<span th:text="${z.appsBase}">apps.qb.example</span></dd></div>
+                    <div><dt>Node</dt><dd th:text="|${z.node} · limits ${z.zoneCpus} cpu / ${z.zoneMemGb} GB|">node-1</dd></div>
+                  </dl>
+                  <div class="col-md-4 d-flex flex-wrap align-content-start justify-content-md-end gap-2">
+                    <th:block th:with="a=${upgradable.get(z.slug)}, u=${lastUpgrade.get(z.slug)}">
+                      <button type="button" th:if="${u != null and (u.state.active() or !u.acknowledged)}"
+                              class="btn btn-sm btn-outline-secondary" th:attr="data-ug-open=${z.slug}">Progress</button>
+                      <form th:if="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
+                            th:action="@{'/teams/' + ${z.slug} + '/git-upgrade/cancel'}" class="d-inline">
+                        <button class="btn btn-sm btn-outline-warning" title="Stop waiting for the team's CI jobs; nothing has been changed">Cancel upgrade</button>
+                      </form>
+                      <form th:unless="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
+                            th:action="@{'/teams/' + ${z.slug} + '/git-upgrade'}" class="d-inline" data-upgrade-form
+                            th:attr="data-confirm=${a.patch
+                                ? 'Update ' + z.slug + ' to the newest Forgejo ' + #strings.substringAfter(a.target, ':') + ' patch? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'
+                                : 'Upgrade ' + z.slug + ' to Forgejo ' + #strings.substringAfter(a.target, ':') + '? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes and everyone is signed out once. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'}">
+                        <button class="btn btn-sm btn-outline-secondary" th:disabled="${!a.available}" th:title="${a.reason}">Upgrade git</button>
+                      </form>
+                    </th:block>
+                    <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-open
+                            th:attr="data-move-team=${z.slug}, data-move-from=${z.node}"
+                            th:disabled="${nodeRows.size() < 2}"
+                            th:title="${nodeRows.size() < 2} ? 'there is no other node to move to' : 'Move this team to another node'">Move…</button>
+                    <form method="post" th:action="@{'/teams/' + ${z.slug} + '/destroy'}" class="d-inline"
+                          onsubmit="return confirm('Destroy team ' + this.action.split('/teams/')[1].split('/')[0] + ' and every app it deployed?')">
+                      <button class="btn btn-sm btn-outline-danger">Destroy</button>
+                    </form>
+                  </div>
+                </div>
               </td>
             </tr>
+            </th:block>
           </tbody>
         </table>
       </div>
@@ -115,6 +144,40 @@
           </div>
         </div>
       </div>
+      <div th:if="${isPlatformAdmin}" class="modal fade" id="moveModal" tabindex="-1" aria-labelledby="mvTitle">
+        <div class="modal-dialog modal-dialog-centered">
+          <form class="modal-content" method="post" th:action="@{/teams/x/move}" id="mvForm">
+            <div class="modal-header">
+              <h5 class="modal-title" id="mvTitle">Move <span id="mvTeam"></span></h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cancel"></button>
+            </div>
+            <div class="modal-body">
+              <div class="alert alert-warning small">
+                Moving tears the team's stack down on <b id="mvFrom"></b> — its Forgejo data and every app's
+                containers and volumes — and rebuilds it empty on the node you pick. Git data does not follow.
+              </div>
+              <div class="list-group" id="mvNodes">
+                <label class="list-group-item d-flex align-items-center gap-3" th:each="r : ${nodeRows}"
+                       th:attr="data-node=${r.node.name}">
+                  <input class="form-check-input mt-0" type="radio" name="node" th:value="${r.node.name}"
+                         th:disabled="${r.node.state.name() != 'ACTIVE'}">
+                  <span class="flex-grow-1">
+                    <span class="fw-semibold" th:text="${r.node.name}">node-2</span>
+                    <span class="badge text-bg-secondary ms-1" th:if="${r.node.state.name() != 'ACTIVE'}" th:text="${#strings.toLowerCase(r.node.state.name())}">draining</span>
+                    <span class="d-block small text-body-secondary"
+                          th:text="|${r.zoneCount} team(s) · ${r.allocCpus}/${r.node.cpus} cpu · ${r.allocMemGb}/${r.node.memGb} GB allocated|">1 team(s)</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-accent" id="mvGo" disabled>Move team</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <script th:if="${isPlatformAdmin}" src="/js/team-move.js"></script>
       <script th:if="${isPlatformAdmin}" src="/js/git-upgrade.js"></script>
       <script th:if="${isPlatformAdmin}">
         // fill in each team's live Forgejo version (the cell shows the pinned tag until it answers)

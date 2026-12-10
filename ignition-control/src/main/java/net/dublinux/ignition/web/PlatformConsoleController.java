@@ -112,6 +112,7 @@ public class PlatformConsoleController {
             model.addAttribute("lastUpgrade", lastUpgrade);
         }
         model.addAttribute("nodeNames", nodeRows.stream().map(r -> r.node().name()).toList());
+        model.addAttribute("nodeRows", nodeRows);
         model.addAttribute("zones", zoneList);
         model.addAttribute("myRoles", myRoles);
         model.addAttribute("provisioning", provisioningRows);
