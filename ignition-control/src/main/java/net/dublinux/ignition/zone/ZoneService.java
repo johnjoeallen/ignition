@@ -475,8 +475,10 @@ public class ZoneService {
         if (patched.ok()) {
             String actual = patched.body() == null ? "" : patched.body().path("visibility").asText("");
             if (!visibility.equals(actual)) {
-                log.warn("zone {}: PATCH visibility={} returned 200 but org now reports '{}'"
-                        + " — full body: {}", slug, visibility, actual, patched.body());
+                // Forgejo 11 (Gitea 1.22 base) answers 200 and silently ignores `visibility` on org edit.
+                log.info("zone {}: PATCH visibility={} was accepted but ignored (org reports '{}') — setting it in the database",
+                        slug, visibility, actual);
+                forceOrgVisibilityInDb(slug, visibility);
             }
         } else {
             log.warn("zone {}: could not set org visibility to {} ({}): {}",
@@ -631,6 +633,29 @@ public class ZoneService {
     }
 
     /**
+     * Forgejo 11 ignores {@code visibility} on {@code PATCH /orgs/{org}} (HTTP 200, nothing changes; fixed
+     * by 15.0). Its image ships {@code sqlite3}, so set it in the database directly — taking effect
+     * immediately, no restart. {@code user.type = 1} is an organisation; visibility 0 = public, 2 = private.
+     * Returns whether the command ran; callers re-read the org to confirm.
+     */
+    private boolean forceOrgVisibilityInDb(String slug, String visibility) {
+        int v = "public".equals(visibility) ? 0 : 2;
+        String name = slug.toLowerCase(Locale.ROOT).replace("'", "''");
+        try {
+            var r = compose(slug, "exec", "-T", "-u", "git", "forgejo", "sqlite3", "-cmd", ".timeout 10000",
+                    "/data/gitea/gitea.db",
+                    "update user set visibility=" + v + " where type=1 and lower_name='" + name + "';");
+            if (!r.ok()) {
+                log.warn("zone {}: could not set org visibility in the database: {}", slug, r.stderr());
+            }
+            return r.ok();
+        } catch (RuntimeException e) {
+            log.warn("zone {}: could not set org visibility in the database: {}", slug, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Sets the zone's org to the stored visibility and <em>verifies</em> it. Forgejo has usually just
      * been restarted (REQUIRE_SIGNIN_VIEW), so wait for its API first, then retry the patch.
      * Returns null on success, else why it didn't take.
@@ -650,6 +675,12 @@ public class ZoneService {
                         : "Forgejo said (%d): %s".formatted(patched.status(), patched.message());
                 if (patched.ok() && patched.body() != null && want.equals(patched.body().path("visibility").asText(""))) {
                     return null;
+                }
+                if (patched.ok() && forceOrgVisibilityInDb(slug, want)) {
+                    var again = forgejo.get(slug, "/orgs/" + slug);
+                    if (again.ok() && want.equals(again.body().path("visibility").asText(""))) {
+                        return null;
+                    }
                 }
             } else {
                 last = "Forgejo said (%d): %s".formatted(cur.status(), cur.message());

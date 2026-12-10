@@ -1,0 +1,199 @@
+# Forgejo upgrade plan
+
+Status: **plan only, nothing built.** Written 2026-12-10, updated the same day
+with the decisions below.
+
+## Decisions
+
+- **LTS lines only.** Ignition never moves a team onto a non-LTS Forgejo release.
+- **Never automatic.** A team changes version only when a platform admin clicks
+  the button. Nothing upgrades on a control-plane restart or a compose re-render.
+- **The button is on the platform admin's teams page**, and is enabled only
+  when an upgrade is available for that team.
+- **Ignition takes the backup and does the rollback.** It restores the backup
+  itself if the upgrade fails. The admin does not run anything by hand.
+- New teams start on the current LTS.
+
+## Why
+
+`ignition-control/src/main/resources/compose/zone-compose.yml.tmpl` hardcodes
+the zone images:
+
+- Forgejo `codeberg.org/forgejo/forgejo:11`
+- runner `code.forgejo.org/forgejo/runner:13`
+
+The README and `deploy-iris.md` repeat the same pins.
+
+Forgejo v11 reached end of life on 16 July 2026 (last patch v11.0.16), so every
+team on `:11` gets no security fixes.
+
+**Confirmed bug on v11 (reproduced 2026-12-10):** `PATCH /api/v1/orgs/{org}` with
+`{"visibility":"public"}` returns HTTP 200 but changes nothing on Forgejo 11.0.16,
+so "Public git" could not make a team's org public. Forgejo 15.0.12 honours it.
+Ignition works around it on v11 by setting `user.visibility` in the org's sqlite
+database (`ZoneService.forceOrgVisibilityInDb`); that fallback can be removed
+once every team is on 15.0.
+
+## Which version
+
+State of Forgejo on 2026-12-10, from forgejo.org:
+
+| line | status |
+|---|---|
+| v11 | end of life since 16 July 2026 |
+| **v15.0 (LTS)** | latest v15.0.12 (18 Nov 2026), supported until 15 July 2027 |
+| v17.0 | newest (17.0.2), **not LTS**, supported only until 28 Jan 2027 |
+| v19.0 (LTS) | scheduled 15 April 2027 |
+
+Sources: <https://forgejo.org/releases/15.x/>, <https://forgejo.org/download/>,
+<https://forgejo.org/2026-04-release-v15-0/>.
+
+**Target today: `codeberg.org/forgejo/forgejo:15.0`.** The `15.0` tag follows
+the latest `15.0.Y` patch automatically. The next LTS is v19 (April 2027);
+adding it to the allowed list is how that upgrade is offered. Forgejo's own
+guide says to jump to the newest release, but that is deliberately not followed
+(see "LTS only").
+
+No floating `latest` or `15` tag: their existence and behaviour were not
+verified.
+
+The runner stays at `:13`, recorded per team the same way as the server image,
+and changes only by an explicit decision. The v15 docs still use runner 13 and
+no server/runner compatibility table was found.
+
+## Design
+
+### 1. The image is pinned per team, in the database
+
+Today every team renders the same image from the template, so any re-render
+(the limits form, the git visibility form, `IGN_RECREATE_ZONES_ON_START`) would
+silently upgrade a team. That has to stop before anything else.
+
+- Migration: `zone.forgejo_image` and `zone.runner_image` (text, not null).
+  Backfill existing rows with the images they run today
+  (`codeberg.org/forgejo/forgejo:11`, `code.forgejo.org/forgejo/runner:13`).
+- `ProvisioningService` sets them on a new zone from config.
+- `RenderService.zoneCompose` passes `FORGEJO_IMAGE` / `RUNNER_IMAGE` from the
+  zone row (add both to `ComposeTemplate.ZONE_VARS`; the template uses
+  `${FORGEJO_IMAGE}` / `${RUNNER_IMAGE}`).
+- The only code path that changes the column is a successful upgrade.
+
+### 2. Config: what counts as an LTS target
+
+- `ignition.forgejo.lts-lines`: ordered list of allowed LTS image refs, newest
+  last. Today `codeberg.org/forgejo/forgejo:15.0`. The **target** is the last
+  entry. New teams start on it.
+- Validation: a team's image may only be set to an entry in this list, so a
+  non-LTS tag cannot be reached from the UI or the API.
+- Adding v19 later is a one-line config change plus a release.
+
+### 3. "Upgrade available"
+
+A team has an upgrade available when either:
+
+- its running version (from `GET /api/v1/version`, cached) is on an older line
+  than the target; or
+- it is on the target line but behind its latest patch (the target tag
+  resolves to a newer image than the one its container runs; checked with
+  `docker pull` or a manifest lookup on the node).
+
+If the version cannot be read (Forgejo down), the button is disabled with
+"version unknown", not guessed.
+
+### 4. The button
+
+On the platform admin's teams page (`teams.html`, next to **Resources**):
+
+- a **Git version** column showing the running version;
+- an **Upgrade** button, **disabled unless an upgrade is available**, with a
+  tooltip saying why (for example "running 11.0.16, target 15.0" or "up to
+  date");
+- a confirm dialog that says what will happen: git and CI for that team are
+  unavailable for a few minutes, everyone is signed out once, a restore point
+  is taken first and used automatically if anything fails.
+
+Platform admin only. There is no "upgrade all": each team is a separate click,
+which also staggers the load. One upgrade runs at a time across the platform.
+
+### 5. The upgrade run (Ignition does all of it)
+
+A persisted `forgejo_upgrade` row per attempt, so a control-plane restart
+mid-upgrade is recoverable: zone, from image, to image, state, restore point,
+started/finished, message.
+
+States: `PRECHECK` → `BACKING_UP` → `UPGRADING` → `VERIFYING` → `DONE`, or
+`ROLLING_BACK` → `ROLLED_BACK` / `ROLLBACK_FAILED`.
+
+1. **Precheck.** Refuse if another upgrade or a provision/move/destroy of this
+   team is running, if the target is not in `lts-lines`, or if the node lacks
+   free space for the restore point (about the size of the Forgejo data volume).
+   Pull the target image first, so a bad pull fails before anything is touched.
+2. **Back up.** `forgejo manager flush-queues`, then stop `forgejo` and take a
+   cold, exact copy of its data volume to a restore point
+   (`docker run --rm -v zone-<slug>-forgejo-data:/data:ro -v <backup volume>:/backup … tar`).
+   A volume copy is used because it restores byte for byte, including the
+   database, repos, keys and `app.ini`. A `forgejo dump` is taken too, as
+   Forgejo's own recommended backup, kept next to it.
+3. **Upgrade.** Write the new image to the zone row, re-render the compose,
+   `up -d forgejo`. Forgejo migrates its database on start.
+4. **Verify.** Wait for the health check, then smoke-test with the bot token:
+   `GET /api/v1/version` reports the target line, `GET /api/v1/user` works,
+   the team's org is readable, and anonymous access matches the team's
+   public/private setting. Any failure counts as a failed upgrade.
+5. **Roll back on failure** (any step after the backup begins, a timeout, or a
+   restart that finds a half-finished run): stop and remove the `forgejo`
+   container, empty the data volume, restore the volume from the restore point,
+   put the **old image back in the zone row**, re-render, `up -d`, wait
+   healthy and re-verify. Forgejo cannot be downgraded in place, so restoring
+   the copy is the only rollback. The run ends `ROLLED_BACK` with the reason
+   shown in the console. If the rollback itself fails the run is
+   `ROLLBACK_FAILED`: the team is flagged, the restore point is kept, and
+   nothing else is attempted automatically.
+6. **After success.** Mark `DONE`, keep the restore point for a grace period
+   (default 7 days) so a problem found later can still be undone by a platform
+   admin, then delete it. Keep only the latest restore point per team.
+
+Apps are not affected: they run on the node outside the zone stack. Git, the
+registry and CI for that team are down for the duration. A release or deploy
+that is mid-flight will fail, so the precheck should warn if the team's runner
+has a job running.
+
+### 6. Other places that touch the compose
+
+- `recreateZonesOnStart` and the limits / git visibility forms keep working;
+  they now re-render with the team's stored image and so never change version.
+- Move and destroy must refuse while an upgrade is running.
+
+## Risks
+
+- **Everyone is signed out.** v15 changed the default cookie names. Setting
+  `COOKIE_REMEMBER_NAME` to `gitea_incredible` avoids it. Accepting a one-time
+  sign-out is simpler.
+- **Token behaviour changed in v15** (repository-scoped tokens, public-only
+  tokens). This could affect the bot token and the personal access tokens we
+  mint. The verify step covers the bot token; PATs need the canary.
+- **Not verified.** The release notes for v12 to v15 could not be read (the
+  Codeberg pages served an anti-bot page). Not confirmed against v15: the
+  `FORGEJO__service__REQUIRE_SIGNIN_VIEW` env var, org visibility, the admin API
+  calls we use (`PATCH /admin/users`, `POST /orgs`, repo create),
+  `forgejo forgejo-cli actions register --secret` (documented for v15), and
+  `/api/healthz`. Read the release notes directly before the canary.
+- **Disk.** A restore point plus a dump roughly doubles the team's Forgejo
+  storage on the node while it exists. The precheck must check free space.
+- **A direct v11 to v15 jump** is supported by the docs, but still has to be
+  proven on a copy of a real team's volume before the button ships.
+
+## Implementation order
+
+1. Per-team image columns + template variables + backfill (changes nothing yet;
+   new teams get the current LTS). Release on its own.
+2. Restore-point backup and restore as a service with tests, using a fake
+   `DockerCli`: backup, restore and a forced failure at each step.
+3. The upgrade state machine, the `forgejo_upgrade` table, recovery on restart,
+   the version lookup and the "upgrade available" rule.
+4. The teams-page column, button and confirm dialog.
+5. Canary on one real team: upgrade, then create app, release, deploy, PR
+   preview and a `git push` with a personal access token. Also force a
+   failure on a copy and confirm the rollback.
+6. Update the pins in `README.md` and `deploy-iris.md`, and add an upgrade note
+   under `docs/`.
