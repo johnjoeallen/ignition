@@ -9,6 +9,9 @@
   function init() {
   var el = document.getElementById('gitUpgradeModal');
   if (!el || !window.bootstrap) { return; }
+  // Bootstrap wants modals to be children of <body>: left inside the page layout, an ancestor that makes
+  // a stacking context can put the modal *under* its own backdrop, which then swallows every click.
+  document.body.appendChild(el);
   var modal = new bootstrap.Modal(el);
   var slug = null, timer = null;
   var $ = function (id) { return document.getElementById(id); };
@@ -41,6 +44,12 @@
     });
   }
 
+  function showProblem(text) {
+    var result = $('ugResult');
+    result.className = 'alert alert-warning mt-3 mb-0';
+    result.textContent = text;
+  }
+
   function render(p) {
     $('ugHeading').textContent = (p.patch ? 'Updating ' : 'Upgrading ') + slug + "'s git";
     $('ugSummary').textContent = p.patch
@@ -70,19 +79,38 @@
     $('ugCancel').classList.toggle('d-none', !p.waiting);
   }
 
+  // The panel must never trap you: if progress can't be loaded a few times in a row (or can't be drawn),
+  // say so and let OK / close through.
+  var failures = 0;
+  function pollFailed(why) {
+    failures++;
+    if (failures >= 3) {
+      showProblem("Can't load the upgrade's progress (" + why + "). It may still be running — close this and use the "
+        + "Progress button on the team's row, or reload the page.");
+      $('ugOk').disabled = false;
+    }
+  }
+
   function poll() {
     fetch('/teams/' + encodeURIComponent(slug) + '/git-upgrade/progress', {headers: {'Accept': 'application/json'}})
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) {
+        if (!r.ok) { throw new Error('HTTP ' + r.status); }
+        return r.json();
+      })
       .then(function (p) {
-        if (!p) { return; }
+        failures = 0;
         render(p);
         if (p.terminal && timer) { clearInterval(timer); timer = null; }
       })
-      .catch(function () { /* keep polling */ });
+      .catch(function (e) {
+        if (window.console) { console.error('git upgrade progress:', e); }
+        pollFailed(e && e.message ? e.message : 'error');
+      });
   }
 
   function open(s) {
     slug = s;
+    failures = 0;
     $('ugSteps').innerHTML = '';
     $('ugResult').className = 'alert mt-3 mb-0 d-none';
     $('ugOk').disabled = true;
@@ -95,6 +123,11 @@
   $('ugOk').addEventListener('click', function () {
     $('ugOk').disabled = true;
     post('/teams/' + encodeURIComponent(slug) + '/git-upgrade/ack').finally(function () { location.reload(); });
+  });
+  // × just hides the panel (the run carries on, and an unseen result reopens it on the next page load)
+  $('ugClose').addEventListener('click', function () {
+    if (timer) { clearInterval(timer); timer = null; }
+    modal.hide();
   });
   $('ugCancel').addEventListener('click', function () {
     $('ugCancel').disabled = true;

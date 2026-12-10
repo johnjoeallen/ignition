@@ -76,6 +76,7 @@ class ForgejoUpgradeServiceTest {
     Zone zone;
     String forgejoVersion;
     boolean userBroken;
+    Error crashOnce;   // thrown (once) by the next Forgejo API call
     final List<ForgejoUpgrade> rows = new ArrayList<>();
     final List<ForgejoUpgradeStep> stepRows = new ArrayList<>();
     ForgejoUpgradeService svc;
@@ -108,6 +109,11 @@ class ForgejoUpgradeServiceTest {
         });
         var forgejo = mock(ForgejoClient.class);
         when(forgejo.get(any(), any())).thenAnswer(i -> {
+            if (crashOnce != null) {
+                Error e = crashOnce;
+                crashOnce = null;
+                throw e;
+            }
             String path = i.getArgument(1);
             if (path.equals("/version")) {
                 return new ForgejoClient.Response(200, node("{\"version\":\"" + forgejoVersion + "\"}"));
@@ -545,5 +551,53 @@ class ForgejoUpgradeServiceTest {
         assertThat(svc.progress("qb").orElseThrow().acknowledged()).isFalse();
         svc.acknowledge("qb");
         assertThat(u.acknowledged()).isTrue();
+    }
+
+    // --- a run can never be left "running" with nobody working on it -------------------------------
+
+    private static void age(ForgejoUpgrade u, java.time.Duration by) throws Exception {
+        var f = ForgejoUpgrade.class.getDeclaredField("startedAt");
+        f.setAccessible(true);
+        f.set(u, java.time.Instant.now().minus(by));
+    }
+
+    @Test
+    void anErrorThatEscapesTheRunRollsAnExecutingRunBackInsteadOfLeavingItRunning() {
+        crashOnce = new StackOverflowError("boom");   // not an Exception: skips every catch (Exception) in the run
+        var u = newRow();
+        svc.run(u.id());
+        assertThat(u.state()).isEqualTo(State.ROLLED_BACK);
+        assertThat(u.state().active()).isFalse();
+        assertThat(zone.forgejoImage()).isEqualTo(V11);
+        assertThat(u.message()).contains("unexpected error");
+    }
+
+    @Test
+    void aRunThatLostItsWorkerIsCleanedUpButARecentOneIsLeftAlone() throws Exception {
+        var waiting = newRow();
+        waiting.setState(State.WAITING_FOR_JOBS, "w");
+        svc.reapLostRuns();                                  // started just now: someone may be about to work on it
+        assertThat(waiting.state()).isEqualTo(State.WAITING_FOR_JOBS);
+
+        age(waiting, java.time.Duration.ofMinutes(10));
+        svc.reapLostRuns();                                  // old, and no worker: nothing changed yet, so just fail it
+        assertThat(waiting.state()).isEqualTo(State.FAILED);
+        assertThat(waiting.message()).contains("lost its worker").contains("nothing was changed");
+        assertThat(svc.availability(zone).available()).isTrue();   // the team can be upgraded again
+    }
+
+    @Test
+    void anExecutingRunThatLostItsWorkerIsRolledBack() throws Exception {
+        var u = newRow();
+        u.setState(State.UPGRADING, "x");
+        u.setRestoreReady(true);
+        zone.setForgejoImage(V15);
+        age(u, java.time.Duration.ofMinutes(10));
+        svc.reapLostRuns();
+        for (int i = 0; i < 200 && u.state().active(); i++) {
+            Thread.sleep(10);
+        }
+        assertThat(u.state()).isEqualTo(State.ROLLED_BACK);
+        assertThat(zone.forgejoImage()).isEqualTo(V11);
     }
 }

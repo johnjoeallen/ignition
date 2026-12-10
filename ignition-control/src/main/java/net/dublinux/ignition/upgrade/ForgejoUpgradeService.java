@@ -183,7 +183,35 @@ public class ForgejoUpgradeService {
         }
     }
 
+    /** Runs that have a worker thread right now (a run that is active in the database but not here is lost). */
+    private final java.util.Set<java.util.UUID> inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Runs one upgrade. Whatever happens inside, the row never stays "running" with nobody working on it:
+     * an unexpected error rolls an executing run back, or fails one that had not started changing anything.
+     */
     void run(java.util.UUID id) {
+        inFlight.add(id);
+        try {
+            runInner(id);
+        } catch (Throwable t) {
+            log.error("forgejo upgrade {} crashed", id, t);
+            upgrades.findById(id).filter(r -> r.state().active()).ifPresent(r -> {
+                String why = "unexpected error: " + t;
+                if (EXECUTING.contains(r.state())) {
+                    rollBack(r, why);
+                } else {
+                    failRunning(r, why);
+                    skipPending(r);
+                    set(r, State.FAILED, why + " — nothing was changed");
+                }
+            });
+        } finally {
+            inFlight.remove(id);
+        }
+    }
+
+    private void runInner(java.util.UUID id) {
         ForgejoUpgrade u = upgrades.findById(id).orElse(null);
         if (u == null) {
             return;
@@ -613,7 +641,42 @@ public class ForgejoUpgradeService {
                 continue;
             }
             log.warn("zone {}: forgejo upgrade {} was interrupted in state {} — rolling back", u.zone(), u.id(), u.state());
-            worker.submit(() -> rollBack(u, "interrupted by a control-plane restart"));
+            submitRollback(u, "interrupted by a control-plane restart");
+        }
+    }
+
+    /** Rolls a run back on the worker pool, marked in flight so nothing else touches it meanwhile. */
+    private void submitRollback(ForgejoUpgrade u, String why) {
+        inFlight.add(u.id());   // before the thread starts, so the lost-run sweep can't queue it twice
+        worker.submit(() -> {
+            try {
+                rollBack(u, why);
+            } finally {
+                inFlight.remove(u.id());
+            }
+        });
+    }
+
+    /**
+     * A run that is active in the database but has no worker (its thread died, or the control plane was
+     * replaced) would block the team's git and the Upgrade button forever. Every minute, anything older than
+     * two minutes and not in flight is cleaned up: rolled back if it had started changing things, else failed.
+     */
+    @Scheduled(fixedDelay = 60_000L, initialDelay = 90_000L)
+    public void reapLostRuns() {
+        Instant cutoff = Instant.now().minus(Duration.ofMinutes(2));
+        for (ForgejoUpgrade u : upgrades.findByStateIn(ACTIVE)) {
+            if (inFlight.contains(u.id()) || u.startedAt().isAfter(cutoff)) {
+                continue;
+            }
+            log.warn("zone {}: forgejo upgrade {} is {} but nothing is working on it — cleaning up", u.zone(), u.id(), u.state());
+            if (EXECUTING.contains(u.state())) {
+                submitRollback(u, "the upgrade lost its worker");
+            } else {
+                failRunning(u, "the upgrade lost its worker");
+                skipPending(u);
+                set(u, State.FAILED, "the upgrade lost its worker — nothing was changed");
+            }
         }
     }
 
