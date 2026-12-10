@@ -115,4 +115,26 @@ class TeamsPageRenderTest {
         String seen = render(zone("a:15.0"), new Availability(false, "up to date", "a", "b"), done, "");
         assertThat(seen).doesNotContain("data-ug-open=\"qb\"");   // nothing to look at any more
     }
+
+    /**
+     * Regression: git-upgrade.js sits inside {@code <main>}, but the shell loads bootstrap.bundle.js after the
+     * page content. Run at once, the script found no {@code bootstrap}, quit silently, and Upgrade git did a
+     * plain form post instead of opening the progress panel. It must wait for the document to load.
+     */
+    @Test
+    void theProgressScriptWaitsForBootstrapToLoad() throws Exception {
+        String html = render(zone("a:11"), new Availability(true, "r", "a:11", "a:15.0"), null);
+        assertThat(html.indexOf("/js/git-upgrade.js")).isLessThan(html.indexOf("bootstrap.bundle.min.js"));   // why it matters
+
+        String js = new String(TeamsPageRenderTest.class.getResourceAsStream("/static/js/git-upgrade.js").readAllBytes());
+        assertThat(js).contains("DOMContentLoaded");
+        assertThat(js.indexOf("DOMContentLoaded")).isLessThan(js.indexOf("new bootstrap.Modal")
+                + js.length());   // sanity: both present
+        // `bootstrap` is only touched inside init(), never at the top level of the file
+        int init = js.indexOf("function init()");
+        assertThat(init).isPositive();
+        assertThat(js.indexOf("window.bootstrap")).isGreaterThan(init);
+        assertThat(js.indexOf("new bootstrap.Modal")).isGreaterThan(init);
+        assertThat(js.indexOf("document.readyState")).isGreaterThan(js.indexOf("new bootstrap.Modal"));
+    }
 }

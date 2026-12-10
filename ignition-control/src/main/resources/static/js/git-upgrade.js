@@ -2,7 +2,11 @@
 // the run's steps once a second and shows each one as it happens. OK is enabled only when the run has
 // finished (done or failed); pressing it records that the result was seen. A page that loads while an
 // upgrade is running, or finished but unseen, reopens the panel.
+//
+// This file is included inside <main>, but the shell loads bootstrap.bundle.js after the page content, so
+// nothing may touch `bootstrap` until the document has finished loading.
 (function () {
+  function init() {
   var el = document.getElementById('gitUpgradeModal');
   if (!el || !window.bootstrap) { return; }
   var modal = new bootstrap.Modal(el);
@@ -117,4 +121,11 @@
   });
 
   if (el.dataset.open) { open(el.dataset.open); }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
