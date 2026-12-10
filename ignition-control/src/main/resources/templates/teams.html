@@ -21,9 +21,14 @@
         .team-expander:hover { color: var(--bs-body-color); }
         .team-expander .bi { display: inline-block; transition: transform .15s; }
         .team-expander[aria-expanded="true"] .bi { transform: rotate(90deg); }
-        .team-facts > div { display: flex; gap: .75rem; }
-        .team-facts dt { flex: 0 0 4.5rem; font-weight: 500; color: var(--bs-secondary-color); }
-        .team-facts dd { margin: 0; }
+        .team-cell { padding: .75rem 1rem .9rem 2.4rem !important; background: var(--bs-tertiary-bg); }
+        .team-panel { border: 1px solid var(--bs-border-color); border-radius: .5rem; background: var(--bs-body-bg); overflow: hidden; }
+        .team-facts { --bs-table-bg: transparent; }
+        .team-facts th { width: 8rem; font-weight: 500; color: var(--bs-secondary-color); background: var(--bs-tertiary-bg); white-space: nowrap; padding: .4rem .9rem; }
+        .team-facts td { padding: .4rem .9rem; }
+        .team-facts tr:last-child > * { border-bottom: 0; }
+        .team-actions { padding: .65rem .9rem; border-top: 1px solid var(--bs-border-color); background: var(--bs-tertiary-bg); }
+        .team-actions > form:last-child { margin-left: auto; }   /* the last action sits apart, on the right */
       </style>
       <div class="table-card" th:if="${not zones.isEmpty()}">
         <table class="table table-hover mb-0">
@@ -60,54 +65,61 @@
                 <a th:href="${z.forgejoUrl + z.slug}" th:text="${z.forgejoUrl + z.slug}" class="small">git…</a>
                 <div th:if="${isPlatformAdmin}" class="small text-body-secondary">
                   Forgejo <span th:attr="data-git-version=${z.slug}" th:text="${#strings.substringAfter(z.forgejoImage, ':')}">15.0</span>
-                  <th:block th:with="u=${lastUpgrade.get(z.slug)}">
-                    <span th:if="${u != null}">
-                      · <span th:text="${u.state}"
-                              th:classappend="${u.state.name() == 'DONE'} ? 'text-success' : (${u.state.active()} ? 'text-body-secondary' : 'text-danger')"
-                              th:title="${u.message}">DONE</span>
-                    </span>
+                  <th:block th:with="u=${lastUpgrade.get(z.slug)}, a=${upgradable.get(z.slug)}">
+                    <span th:if="${u != null and u.state.active()}" class="text-body-secondary" th:title="${u.message}">
+                      · <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Upgrade in progress</span>
+                    <span th:if="${u != null and u.state.name() == 'ROLLBACK_FAILED'}" class="text-danger" th:title="${u.message}">
+                      · Needs attention</span>
+                    <span th:if="${(u == null or !u.state.active()) and (u == null or u.state.name() != 'ROLLBACK_FAILED') and a.available}"
+                          class="text-warning-emphasis"
+                          th:title="${a.reason + (u != null and u.state.name() != 'DONE' ? ' — last attempt: ' + u.message : '')}">· Upgrade available</span>
+                    <span th:if="${(u == null or !u.state.active()) and (u == null or u.state.name() != 'ROLLBACK_FAILED') and !a.available}"
+                          class="text-success"
+                          th:title="${a.reason + (u != null and u.state.name() != 'DONE' ? ' — last attempt: ' + u.message : '')}">· Up to date</span>
                   </th:block>
                 </div>
               </td>
             </tr>
             <tr class="collapse team-controls" th:if="${isPlatformAdmin}" th:id="'ctl-' + ${z.slug}"
                 th:classappend="${openUpgrade == z.slug} ? 'show'">
-              <td colspan="6" class="bg-body-tertiary ps-5">
-                <div class="row g-3 py-1">
-                  <dl class="col-md-8 mb-0 small team-facts">
-                    <div><dt>Git</dt>
-                      <dd><span th:text="${z.gitPublic} ? 'public — anyone can browse public repos' : 'private — sign-in required'">private</span>;
-                          new repos start <span th:text="${z.repoDefaultPublic} ? 'public' : 'private'">private</span></dd></div>
-                    <div><dt>Forgejo</dt><dd class="text-break" th:text="${z.forgejoImage}">codeberg.org/forgejo/forgejo:15.0</dd></div>
-                    <div><dt>Runner</dt><dd class="text-break" th:text="${z.runnerImage}">code.forgejo.org/forgejo/runner:13</dd></div>
-                    <div><dt>Apps</dt><dd class="text-break">*.<span th:text="${z.appsBase}">apps.qb.example</span></dd></div>
-                    <div><dt>Node</dt><dd th:text="|${z.node} · limits ${z.zoneCpus} cpu / ${z.zoneMemGb} GB|">node-1</dd></div>
-                  </dl>
-                  <div class="col-md-4 d-flex flex-wrap align-content-start justify-content-md-end gap-2">
-                    <th:block th:with="a=${upgradable.get(z.slug)}, u=${lastUpgrade.get(z.slug)}">
-                      <button type="button" th:if="${u != null and (u.state.active() or !u.acknowledged)}"
-                              class="btn btn-sm btn-outline-secondary" th:attr="data-ug-open=${z.slug}">Progress</button>
-                      <form th:if="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
-                            th:action="@{'/teams/' + ${z.slug} + '/git-upgrade/cancel'}" class="d-inline">
-                        <button class="btn btn-sm btn-outline-warning" title="Stop waiting for the team's CI jobs; nothing has been changed">Cancel upgrade</button>
-                      </form>
-                      <form th:unless="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
-                            th:action="@{'/teams/' + ${z.slug} + '/git-upgrade'}" class="d-inline" data-upgrade-form
-                            th:attr="data-confirm=${a.patch
-                                ? 'Update ' + z.slug + ' to the newest Forgejo ' + #strings.substringAfter(a.target, ':') + ' patch? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'
-                                : 'Upgrade ' + z.slug + ' to Forgejo ' + #strings.substringAfter(a.target, ':') + '? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes and everyone is signed out once. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'}">
-                        <button class="btn btn-sm btn-outline-secondary" th:disabled="${!a.available}" th:title="${a.reason}">Upgrade git</button>
-                      </form>
-                    </th:block>
-                    <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-move-open
-                            th:attr="data-move-team=${z.slug}, data-move-from=${z.node}"
-                            th:disabled="${nodeRows.size() < 2}"
-                            th:title="${nodeRows.size() < 2} ? 'there is no other node to move to' : 'Move this team to another node'">Move…</button>
-                    <form method="post" th:action="@{'/teams/' + ${z.slug} + '/destroy'}" class="d-inline"
-                          onsubmit="return confirm('Destroy team ' + this.action.split('/teams/')[1].split('/')[0] + ' and every app it deployed?')">
-                      <button class="btn btn-sm btn-outline-danger">Destroy</button>
+              <td colspan="6" class="team-cell">
+                <div class="team-panel">
+                  <table class="table table-sm mb-0 team-facts">
+                    <tbody>
+                      <tr><th scope="row">Git</th>
+                          <td><span th:text="${z.gitPublic} ? 'public — anyone can browse public repos' : 'private — sign-in required'">private</span>;
+                              new repos start <span th:text="${z.repoDefaultPublic} ? 'public' : 'private'">private</span></td></tr>
+                      <tr><th scope="row">Forgejo</th><td class="text-break" th:text="${z.forgejoImage}">codeberg.org/forgejo/forgejo:15.0</td></tr>
+                      <tr><th scope="row">Runner</th><td class="text-break" th:text="${z.runnerImage}">code.forgejo.org/forgejo/runner:13</td></tr>
+                      <tr><th scope="row">Apps</th><td class="text-break">*.<span th:text="${z.appsBase}">apps.qb.example</span></td></tr>
+                      <tr><th scope="row">Node</th><td th:text="|${z.node} · limits ${z.zoneCpus} cpu / ${z.zoneMemGb} GB|">node-1</td></tr>
+                    </tbody>
+                  </table>
+                  <div class="team-actions d-flex flex-wrap align-items-center gap-2">
+                  <th:block th:with="a=${upgradable.get(z.slug)}, u=${lastUpgrade.get(z.slug)}">
+                    <button type="button" th:if="${u != null and (u.state.active() or !u.acknowledged)}"
+                            class="btn btn-sm btn-outline-secondary" th:attr="data-ug-open=${z.slug}">Progress</button>
+                    <form th:if="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
+                          th:action="@{'/teams/' + ${z.slug} + '/git-upgrade/cancel'}" class="d-inline">
+                      <button class="btn btn-sm btn-outline-warning" title="Stop waiting for the team's CI jobs; nothing has been changed">Cancel upgrade</button>
                     </form>
+                    <form th:unless="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
+                          th:action="@{'/teams/' + ${z.slug} + '/git-upgrade'}" class="d-inline" data-upgrade-form
+                          th:attr="data-confirm=${a.patch
+                              ? 'Update ' + z.slug + ' to the newest Forgejo ' + #strings.substringAfter(a.target, ':') + ' patch? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'
+                              : 'Upgrade ' + z.slug + ' to Forgejo ' + #strings.substringAfter(a.target, ':') + '? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes and everyone is signed out once. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'}">
+                      <button class="btn btn-sm btn-outline-secondary" th:disabled="${!a.available}" th:title="${a.reason}">Upgrade git</button>
+                    </form>
+                  </th:block>
+                  <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" data-move-open
+                          th:attr="data-move-team=${z.slug}, data-move-from=${z.node}"
+                          th:disabled="${nodeRows.size() < 2}"
+                          th:title="${nodeRows.size() < 2} ? 'there is no other node to move to' : 'Move this team to another node'">Move…</button>
+                  <form method="post" th:action="@{'/teams/' + ${z.slug} + '/destroy'}" class="d-inline"
+                        onsubmit="return confirm('Destroy team ' + this.action.split('/teams/')[1].split('/')[0] + ' and every app it deployed?')">
+                    <button class="btn btn-sm btn-outline-danger">Destroy</button>
+                  </form>
                   </div>
                 </div>
               </td>

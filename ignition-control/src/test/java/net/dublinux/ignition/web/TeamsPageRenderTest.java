@@ -80,12 +80,38 @@ class TeamsPageRenderTest {
         assertThat(off).contains("up to date (15.0)");
     }
 
+    /** The main line says where git stands in plain words, not the last run's state name. */
     @Test
-    void theLastUpgradeResultIsShownWithItsMessage() {
+    void theRowSaysUpToDateUpgradeAvailableOrUpgradeInProgress() {
+        String upToDate = render(zone("a:15.0"), new Availability(false, "up to date (15.0)", "x", "y"), null);
+        assertThat(upToDate).contains("· Up to date").doesNotContain("Upgrade available").doesNotContain("Upgrade in progress");
+
+        String available = render(zone("a:11"), new Availability(true, "upgrade 11 → 15.0", "a:11", "a:15.0"), null);
+        assertThat(available).contains("· Upgrade available").doesNotContain("· Up to date");
+
+        var running = new ForgejoUpgrade("qb", "a:11", "a:15.0", "vol");
+        running.setState(ForgejoUpgrade.State.UPGRADING, "starting 15.0");
+        String inProgress = render(zone("a:11"), new Availability(false, "an upgrade is running", "a:11", "a:15.0"), running);
+        assertThat(inProgress).contains("Upgrade in progress").doesNotContain("· Up to date").doesNotContain("· Upgrade available");
+
+        var done = new ForgejoUpgrade("qb", "a:11", "a:15.0", "vol");
+        done.setState(ForgejoUpgrade.State.DONE, "upgraded 11 → 15.0");
+        String after = render(zone("a:15.0"), new Availability(false, "up to date (15.0)", "x", "y"), done);
+        assertThat(after).contains("· Up to date").doesNotContain(">DONE<");
+
+        var stuck = new ForgejoUpgrade("qb", "a:11", "a:15.0", "vol");
+        stuck.setState(ForgejoUpgrade.State.ROLLBACK_FAILED, "could not restore");
+        String attention = render(zone("a:11"), new Availability(false, "needs attention", "a:11", "a:15.0"), stuck);
+        assertThat(attention).contains("· Needs attention").doesNotContain("· Up to date");
+    }
+
+    @Test
+    void aFailedAttemptStaysInTheTooltipWithoutBeingTheHeadline() {
         var u = new ForgejoUpgrade("qb", "a:11", "a:15.0", "vol");
         u.setState(ForgejoUpgrade.State.ROLLED_BACK, "upgrade failed: boom — restored 11");
-        String html = render(zone("a:11"), new Availability(true, "r", "a:11", "a:15.0"), u);
-        assertThat(html).contains("ROLLED_BACK").contains("upgrade failed: boom");
+        String html = render(zone("a:11"), new Availability(true, "upgrade 11 → 15.0", "a:11", "a:15.0"), u);
+        assertThat(html).contains("· Upgrade available").contains("last attempt: upgrade failed: boom");
+        assertThat(html).doesNotContain(">ROLLED_BACK<");
     }
 
     @Test
