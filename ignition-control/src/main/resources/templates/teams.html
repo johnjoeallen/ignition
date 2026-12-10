@@ -67,8 +67,7 @@
                         th:action="@{'/teams/' + ${z.slug} + '/git-upgrade'}" class="d-inline" data-upgrade-form
                         th:attr="data-confirm=${a.patch
                             ? 'Update ' + z.slug + ' to the newest Forgejo ' + #strings.substringAfter(a.target, ':') + ' patch? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'
-                            : 'Upgrade ' + z.slug + ' to Forgejo ' + #strings.substringAfter(a.target, ':') + '? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes and everyone is signed out once. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'}"
-                        onsubmit="return confirm(this.dataset.confirm)">
+                            : 'Upgrade ' + z.slug + ' to Forgejo ' + #strings.substringAfter(a.target, ':') + '? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes and everyone is signed out once. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'}">
                     <button class="btn btn-sm btn-outline-secondary" th:disabled="${!a.available}" th:title="${a.reason}">Upgrade git</button>
                   </form>
                 </th:block>

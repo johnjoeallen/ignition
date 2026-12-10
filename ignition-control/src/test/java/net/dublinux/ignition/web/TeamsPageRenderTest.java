@@ -137,4 +137,13 @@ class TeamsPageRenderTest {
         assertThat(js.indexOf("new bootstrap.Modal")).isGreaterThan(init);
         assertThat(js.indexOf("document.readyState")).isGreaterThan(js.indexOf("new bootstrap.Modal"));
     }
+
+    /** The confirm dialog comes from git-upgrade.js alone; an inline onsubmit confirm too would ask twice. */
+    @Test
+    void theUpgradeFormAsksForConfirmationOnlyOnce() throws Exception {
+        String html = render(zone("a:11"), new Availability(true, "r", "a:11", "a:15.0"), null);
+        int form = html.indexOf("data-upgrade-form");
+        String tag = html.substring(html.lastIndexOf("<form", form), html.indexOf(">", form));
+        assertThat(tag).contains("data-confirm=").doesNotContain("onsubmit");
+    }
 }
