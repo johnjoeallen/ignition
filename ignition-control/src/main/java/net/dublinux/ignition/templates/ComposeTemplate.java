@@ -32,7 +32,7 @@ public class ComposeTemplate {
     public static final java.util.Set<String> ZONE_VARS = java.util.Set.of(
             "ZONE_SLUG", "BASE_DOMAIN", "CPU_FORGEJO", "MEM_FORGEJO",
             "CPU_DIND", "MEM_DIND", "CPU_RUNNER", "MEM_RUNNER",
-            "GIT_ENTRYPOINT", "GIT_TLS_LABELS");
+            "GIT_ENTRYPOINT", "GIT_TLS_LABELS", "GIT_REQUIRE_SIGNIN", "GIT_PUSH_CREATE_PRIVATE");
 
     public String renderZone(Map<String, String> vars) {
         return substitute(zoneTemplate, vars);

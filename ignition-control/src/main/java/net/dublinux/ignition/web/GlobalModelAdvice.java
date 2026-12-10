@@ -14,10 +14,13 @@ public class GlobalModelAdvice {
 
     private final IgnitionProperties props;
     private final Optional<BuildProperties> buildProperties;
+    private final String assignedVersion;
 
-    public GlobalModelAdvice(IgnitionProperties props, Optional<BuildProperties> buildProperties) {
+    public GlobalModelAdvice(IgnitionProperties props, Optional<BuildProperties> buildProperties,
+                             @org.springframework.beans.factory.annotation.Value("${APP_VERSION:}") String assignedVersion) {
         this.props = props;
         this.buildProperties = buildProperties;
+        this.assignedVersion = assignedVersion == null ? "" : assignedVersion.strip();
     }
 
     /**
@@ -30,7 +33,12 @@ public class GlobalModelAdvice {
      */
     @ModelAttribute("buildVersion")
     public String buildVersion() {
-        return buildProperties.map(BuildProperties::getVersion).orElse("dev");
+        return runningVersion(assignedVersion, buildProperties.map(BuildProperties::getVersion).orElse("dev"));
+    }
+
+    /** The version CI assigned (the tag, or main-&lt;sha&gt;), else the Maven one. Also what {@code /api/version} reports. */
+    static String runningVersion(String assigned, String fallback) {
+        return assigned == null || assigned.isBlank() ? fallback : assigned.strip();
     }
 
     @ModelAttribute("buildCommit")

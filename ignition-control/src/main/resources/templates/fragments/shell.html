@@ -27,12 +27,16 @@
               <i class="bi bi-hdd-stack"></i> Nodes</a>
           </nav>
           <div class="px-3 py-2 ign-sidebar-version"
-               th:text="${'v' + buildVersion + (buildCommit != '' ? ' · ' + buildCommit : '')}">v0.1.0</div>
+               th:attr="data-version=${buildVersion}" th:text="${'v' + buildVersion + (buildCommit != '' ? ' · ' + buildCommit : '')}">v0.1.0</div>
           <div class="px-3 pb-2 ign-sidebar-version ign-sidebar-theme" id="ignThemeName" aria-live="polite"></div>
         </div>
       </div>
 
       <div class="ign-main flex-grow-1">
+        <div id="ignUpdate" class="ign-update" role="status" hidden>
+          <span>A new version of Ignition is available.</span>
+          <button type="button" class="btn btn-sm btn-light" id="ignUpdateGo">Refresh</button>
+        </div>
         <nav class="ign-topbar d-flex align-items-center justify-content-between">
           <button class="btn btn-sm btn-outline-secondary d-md-none" type="button"
                   data-bs-toggle="offcanvas" data-bs-target="#ignSidebar" aria-label="Menu">
@@ -55,12 +59,14 @@
         </main>
       </div>
     </div>
+    <script src="/js/session.js"></script>
     <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="/js/theme.js"></script>
     <script src="/js/copy.js"></script>
     <script src="/js/busy.js"></script>
     <script src="/js/git-creds.js"></script>
     <script src="/js/app-status.js"></script>
+    <script src="/js/update.js"></script>
   </th:block>
 </body>
 </html>

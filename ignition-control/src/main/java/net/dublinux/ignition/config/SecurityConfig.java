@@ -31,7 +31,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/error",
                                 "/login", "/logout", "/setup", "/setup/**",
                                 "/signup", "/activate", "/forgot", "/reset", "/api/activation/resend",
-                                "/css/**", "/js/**", "/vendor/**", "/img/**", "/favicon.ico").permitAll()
+                                "/api/version", "/css/**", "/js/**", "/vendor/**", "/img/**", "/favicon.ico").permitAll()
                         .requestMatchers(HttpMethod.POST, "/deploy", "/undeploy").hasRole("DEPLOY")
                         // The landing page every login redirects to — has to be reachable by
                         // anyone signed in (not just platform admins), or a member with no
@@ -60,6 +60,19 @@ public class SecurityConfig {
                         .failureUrl("/login?error"))
                 .logout(out -> out.logoutUrl("/logout").logoutSuccessUrl("/login?out"))
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/deploy", "/undeploy", "/api/activation/resend"))
+                // A POST after the session expired fails the CSRF check (the token lived in the
+                // session) and arrives as 403 — to a signed-out visitor that should be "sign in
+                // again", not an error page. A signed-in user who is genuinely refused still gets 403.
+                .exceptionHandling(ex -> ex.accessDeniedHandler((req, res, denied) -> {
+                    var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+                    boolean signedIn = auth != null && auth.isAuthenticated()
+                            && !(auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken);
+                    if (signedIn) {
+                        res.sendError(jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN);
+                    } else {
+                        res.sendRedirect(req.getContextPath() + "/login");
+                    }
+                }))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .addFilterBefore(deployFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

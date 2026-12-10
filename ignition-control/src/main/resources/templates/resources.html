@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/head :: head('Ignition · resources')}"></head>
+<body>
+  <div th:replace="~{fragments/shell :: shell('teams', ~{::main})}">
+    <main>
+      <p class="mb-3"><a href="/"><i class="bi bi-arrow-left"></i> Teams</a></p>
+      <div class="card" style="max-width:48rem">
+        <div class="card-body p-4">
+          <h1 class="h5 mb-1">Resources · <span th:text="${zone.slug}">team</span></h1>
+          <p class="text-body-secondary small">CPU and memory <b>limits</b> for this team's stack on node
+            <b th:text="${node.name}">node</b> (<span th:text="|${node.cpus} cpu / ${node.memGb}g|">32 cpu / 64g</span>;
+            <span th:text="|${alloc.cpus} cpu / ${alloc.memGb}g committed across ${alloc.zones} team(s)|">x</span>).
+            Limits aren't reservations, so nodes can be oversubscribed.</p>
+          <div class="alert alert-danger" th:if="${error != null}" th:text="${error}">bad input</div>
+          <form method="post" th:action="@{/teams/{s}/resources(s=${zone.slug})}">
+            <table class="table table-sm align-middle">
+              <thead><tr><th>component</th><th style="width:8rem">CPU</th><th style="width:8rem">memory</th><th>default</th></tr></thead>
+              <tbody>
+            <tr>
+              <td>Forgejo<div class="text-body-secondary small">git, PRs, registry</div></td>
+              <td><input class="form-control form-control-sm" name="cpuForgejo" type="number" step="0.1" min="0.1" required th:value="${limits.cpuForgejo}"></td>
+              <td><input class="form-control form-control-sm" name="memForgejo" required pattern="[0-9.]+[mMgG]" th:value="${limits.memForgejo}"></td>
+              <td class="text-body-secondary small" th:text="|${defaults.cpuForgejo} cpu / ${defaults.memForgejo}|">1 cpu / 1g</td>
+            </tr>
+            <tr>
+              <td>DinD<div class="text-body-secondary small">the CI build sandbox</div></td>
+              <td><input class="form-control form-control-sm" name="cpuDind" type="number" step="0.1" min="0.1" required th:value="${limits.cpuDind}"></td>
+              <td><input class="form-control form-control-sm" name="memDind" required pattern="[0-9.]+[mMgG]" th:value="${limits.memDind}"></td>
+              <td class="text-body-secondary small" th:text="|${defaults.cpuDind} cpu / ${defaults.memDind}|">1 cpu / 1g</td>
+            </tr>
+            <tr>
+              <td>Runner<div class="text-body-secondary small">Actions runner</div></td>
+              <td><input class="form-control form-control-sm" name="cpuRunner" type="number" step="0.1" min="0.1" required th:value="${limits.cpuRunner}"></td>
+              <td><input class="form-control form-control-sm" name="memRunner" required pattern="[0-9.]+[mMgG]" th:value="${limits.memRunner}"></td>
+              <td class="text-body-secondary small" th:text="|${defaults.cpuRunner} cpu / ${defaults.memRunner}|">1 cpu / 1g</td>
+            </tr>
+            <tr>
+              <td>App (web)<div class="text-body-secondary small">each deployed app's web container</div></td>
+              <td><input class="form-control form-control-sm" name="cpuApp" type="number" step="0.1" min="0.1" required th:value="${limits.cpuApp}"></td>
+              <td><input class="form-control form-control-sm" name="memApp" required pattern="[0-9.]+[mMgG]" th:value="${limits.memApp}"></td>
+              <td class="text-body-secondary small" th:text="|${defaults.cpuApp} cpu / ${defaults.memApp}|">1 cpu / 1g</td>
+            </tr>
+            <tr>
+              <td>App services<div class="text-body-secondary small">each DB / cache beside an app</div></td>
+              <td><input class="form-control form-control-sm" name="cpuSvc" type="number" step="0.1" min="0.1" required th:value="${limits.cpuSvc}"></td>
+              <td><input class="form-control form-control-sm" name="memSvc" required pattern="[0-9.]+[mMgG]" th:value="${limits.memSvc}"></td>
+              <td class="text-body-secondary small" th:text="|${defaults.cpuSvc} cpu / ${defaults.memSvc}|">1 cpu / 1g</td>
+            </tr>
+              </tbody>
+            </table>
+            <p class="text-body-secondary small">Saving restarts whichever of Forgejo / DinD / the runner changed
+              (a few seconds; running CI jobs are interrupted). Apps pick up new limits on their next deploy.</p>
+            <button class="btn btn-accent btn-sm" type="submit">Save</button>
+            <button class="btn btn-outline-secondary btn-sm" type="submit" name="reset" value="1" formnovalidate>Reset to defaults</button>
+            <a class="btn btn-link btn-sm" href="/">Cancel</a>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -30,6 +30,10 @@ public class AppConfig {
     @Column(name = "display_name")
     private String displayName;
 
+    /** The code repo's visibility: true = public, false = private, null = follow the team default. */
+    @Column(name = "repo_public")
+    private Boolean repoPublic;
+
     protected AppConfig() {
     }
 
@@ -43,6 +47,8 @@ public class AppConfig {
     public String name() { return name; }
     public Integer idleTtlMinutes() { return idleTtlMinutes; }
     public String displayName() { return displayName; }
+    public Boolean repoPublic() { return repoPublic; }
+    public void setRepoPublic(Boolean v) { this.repoPublic = v; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public void setIdleTtlMinutes(Integer minutes) { this.idleTtlMinutes = minutes; }
 }

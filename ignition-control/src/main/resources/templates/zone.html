@@ -64,6 +64,23 @@
           <span class="text-body-secondary small">Stack</span>
           <code th:text="${stack}">—</code>
 
+          <span class="text-body-secondary small">Git visibility</span>
+          <form method="post" th:action="@{/teams/{slug}/git-visibility(slug=${zoneSlug})}" class="d-flex flex-wrap align-items-center gap-3">
+            <label class="form-check form-switch mb-0" title="Anyone can browse this team's git without signing in — public repos only">
+              <input class="form-check-input" type="checkbox" role="switch" name="gitPublic" value="true"
+                     th:checked="${zone.gitPublic}" th:disabled="${!canManageMembers}"
+                     th:attr="onchange=${canManageMembers} ? 'this.form.requestSubmit()' : null">
+              <span class="form-check-label small">Public git</span>
+            </label>
+            <span class="small text-body-secondary">New repos start</span>
+            <select class="form-select form-select-sm w-auto" name="repoDefaultPublic" th:disabled="${!canManageMembers}"
+                    th:attr="onchange=${canManageMembers} ? 'this.form.requestSubmit()' : null">
+              <option value="false" th:selected="${!zone.repoDefaultPublic}">private</option>
+              <option value="true" th:selected="${zone.repoDefaultPublic}">public</option>
+            </select>
+            <span class="small text-body-secondary">Each app's code can be set public or private on its own page; only public repos are visible when git is public.</span>
+          </form>
+
           <span></span>
           <form method="post" th:action="@{/teams/{slug}/runner/restart(slug=${zoneSlug})}">
             <button class="btn btn-sm btn-outline-secondary">Restart runner</button>

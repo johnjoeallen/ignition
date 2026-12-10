@@ -38,10 +38,13 @@ public class PlatformConsoleController {
     private final CurrentUser currentUser;
     private final ZoneAccessService access;
     private final TeamNameSuggester nameSuggester;
+    private final net.dublinux.ignition.zone.QuotaService quotas;
 
     public PlatformConsoleController(NodeService nodes, NodeSshKey sshKey, ZoneService zones, AppService apps,
                                      ProvisioningService provisioning, CurrentUser currentUser,
-                                     ZoneAccessService access, TeamNameSuggester nameSuggester) {
+                                     ZoneAccessService access, TeamNameSuggester nameSuggester,
+                                     net.dublinux.ignition.zone.QuotaService quotas) {
+        this.quotas = quotas;
         this.nodes = nodes;
         this.sshKey = sshKey;
         this.zones = zones;
@@ -164,6 +167,47 @@ public class PlatformConsoleController {
             return "redirect:/?m=moving+" + slug + "+to+" + node.strip();
         } catch (RuntimeException e) {
             return "redirect:/?m=" + enc(e.getMessage());
+        }
+    }
+
+    /** Platform admin: a team's CPU / memory limits (blank = platform default). */
+    @GetMapping("/teams/{slug}/resources")
+    public String resources(@PathVariable String slug, Model model) {
+        return resourcesPage(slug, quotas.limits(slug), model);
+    }
+
+    private String resourcesPage(String slug, net.dublinux.ignition.zone.ZoneLimits shown, Model model) {
+        var zone = zones.get(slug).orElseThrow(() -> new IllegalArgumentException("no such team: " + slug));
+        var node = nodes.get(zone.node());
+        var alloc = nodes.allocation(zone.node());
+        model.addAttribute("zone", zone);
+        model.addAttribute("limits", shown);
+        model.addAttribute("defaults", quotas.defaults());
+        model.addAttribute("node", node);
+        model.addAttribute("alloc", alloc);
+        return "resources";
+    }
+
+    @PostMapping("/teams/{slug}/resources")
+    public String saveResources(@PathVariable String slug,
+                                @RequestParam double cpuForgejo, @RequestParam String memForgejo,
+                                @RequestParam double cpuDind, @RequestParam String memDind,
+                                @RequestParam double cpuRunner, @RequestParam String memRunner,
+                                @RequestParam double cpuApp, @RequestParam String memApp,
+                                @RequestParam double cpuSvc, @RequestParam String memSvc,
+                                @RequestParam(required = false) String reset, Model model) {
+        var wanted = new net.dublinux.ignition.zone.ZoneLimits(cpuForgejo, memForgejo.strip(), cpuDind, memDind.strip(),
+                cpuRunner, memRunner.strip(), cpuApp, memApp.strip(), cpuSvc, memSvc.strip());
+        try {
+            if (reset != null) {
+                quotas.reset(slug);
+            } else {
+                quotas.apply(slug, wanted);
+            }
+            return "redirect:/?m=" + enc((reset != null ? "reset " : "updated ") + slug + "'s limits");
+        } catch (RuntimeException e) {
+            model.addAttribute("error", e.getMessage());
+            return resourcesPage(slug, wanted, model);
         }
     }
 

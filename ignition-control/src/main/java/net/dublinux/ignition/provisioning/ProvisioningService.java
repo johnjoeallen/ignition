@@ -63,12 +63,14 @@ public class ProvisioningService {
     private final ProvisioningStatusRepository statuses;
     private final ZoneMemberRepository zoneMembers;
 
+    private final net.dublinux.ignition.zone.QuotaService quotaService;
     private final ExecutorService pool;
 
     public ProvisioningService(IgnitionProperties props, ZoneRepository zones, NodeRepository nodes,
                                Scheduler scheduler, RenderService render,
                                TraefikDynamicConfig traefik, DockerCli docker,
                                ProvisioningStatusRepository statuses, ZoneMemberRepository zoneMembers,
+                               net.dublinux.ignition.zone.QuotaService quotaService,
                                @org.springframework.beans.factory.annotation.Value(
                                        "${ignition.provisioning.concurrency:3}") int concurrency) {
         java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger();
@@ -86,6 +88,7 @@ public class ProvisioningService {
         this.docker = docker;
         this.statuses = statuses;
         this.zoneMembers = zoneMembers;
+        this.quotaService = quotaService;
     }
 
     public enum State { RUNNING, DONE, FAILED }
@@ -137,8 +140,9 @@ public class ProvisioningService {
 
     String provision(String slug, String nodeOverride, String label, UUID creator) {
         Quotas q = props.getQuotas();
-        double zoneCpus = q.getCpuForgejo() + q.getCpuDind() + q.getCpuRunner() + q.getCpuApp();
-        double zoneMemGb = gb(q.getMemForgejo()) + gb(q.getMemDind()) + gb(q.getMemRunner()) + gb(q.getMemApp());
+        var limits = quotaService.limits(slug);   // a move keeps the team's custom limits
+        double zoneCpus = limits.stackCpus();
+        double zoneMemGb = limits.stackMemGb();
 
         String node = pickNode(slug, nodeOverride, label, zoneCpus, zoneMemGb);
         String dockerHost = nodes.findById(node).map(Node::dockerHost).orElse("local");
@@ -152,6 +156,7 @@ public class ProvisioningService {
             zone = new Zone(slug, node, base, zoneCpus, zoneMemGb, gitHost,
                     "https://" + gitHost + "/", "apps." + slug + "." + base);
             zone.setCreatedBy(creator);
+            zone.setRepoDefaultPublic(!props.isPrivateRepos());   // platform default for a new team
         } else {
             zone.setNode(node);
         }

@@ -70,6 +70,8 @@ class RepoPageRenderTest {
         ctx.setVariable("statusUrl", "/teams/acme/apps/status");
         ctx.setVariable("idleTtl", "");
         ctx.setVariable("canManageApp", true);
+        ctx.setVariable("repoPublic", false);
+        ctx.setVariable("gitPublic", false);
         ctx.setVariable("secretSections", List.of(
                 new ZoneConsoleController.SecretSection("release", "Release", "hint", "current", List.of()),
                 new ZoneConsoleController.SecretSection("dev", "Dev (main)", "hint", "current", List.of()),

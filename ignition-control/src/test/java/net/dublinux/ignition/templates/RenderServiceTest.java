@@ -16,7 +16,8 @@ class RenderServiceTest {
                 Map.entry("CPU_FORGEJO", "1.0"), Map.entry("MEM_FORGEJO", "1g"),
                 Map.entry("CPU_DIND", "1.0"), Map.entry("MEM_DIND", "1g"),
                 Map.entry("CPU_RUNNER", "1.0"), Map.entry("MEM_RUNNER", "1g"),
-                Map.entry("GIT_ENTRYPOINT", entrypoint), Map.entry("GIT_TLS_LABELS", tlsLabels)));
+                Map.entry("GIT_ENTRYPOINT", entrypoint), Map.entry("GIT_TLS_LABELS", tlsLabels),
+                Map.entry("GIT_REQUIRE_SIGNIN", "true"), Map.entry("GIT_PUSH_CREATE_PRIVATE", "true")));
         @SuppressWarnings("unchecked")
         var root = (Map<String, Object>) new Yaml().load(out);
         @SuppressWarnings("unchecked")
@@ -43,5 +44,13 @@ class RenderServiceTest {
         assertThat(l.get("traefik.http.routers.zone-qb-git.entrypoints")).isEqualTo("web");
         assertThat(l.keySet()).noneMatch(k -> k.contains(".tls"));
         assertThat(l.get("traefik.http.services.zone-qb-git.loadbalancer.server.port")).isEqualTo("3000");
+    }
+
+    @Test
+    void gitVisibilityVarsReachForgejoEnv() throws Exception {
+        String tmpl = new String(RenderServiceTest.class.getResourceAsStream("/compose/zone-compose.yml.tmpl").readAllBytes());
+        String out = ComposeTemplate.substitute(tmpl, Map.of("GIT_REQUIRE_SIGNIN", "false", "GIT_PUSH_CREATE_PRIVATE", "true"));
+        assertThat(out).contains("FORGEJO__service__REQUIRE_SIGNIN_VIEW: \"false\"")
+                .contains("FORGEJO__repository__DEFAULT_PUSH_CREATE_PRIVATE: \"true\"");
     }
 }

@@ -44,6 +44,12 @@ public class Zone {
     @Column(nullable = false)
     private Visibility visibility = Visibility.PUBLIC;
 
+    @Column(name = "git_public", nullable = false)
+    private boolean gitPublic = false;
+
+    @Column(name = "repo_default_public", nullable = false)
+    private boolean repoDefaultPublic = false;
+
     @Column(name = "last_activity", nullable = false)
     private Instant lastActivity = Instant.now();
 
@@ -77,10 +83,17 @@ public class Zone {
     public String forgejoUrl() { return forgejoUrl; }
     public String appsBase() { return appsBase; }
     public Visibility visibility() { return visibility; }
+    /** Anonymous visitors may browse this team's Forgejo (its public repos only). */
+    public boolean gitPublic() { return gitPublic; }
+    /** A newly created repo starts public (true) or private (false). */
+    public boolean repoDefaultPublic() { return repoDefaultPublic; }
+    public void setGitPublic(boolean v) { this.gitPublic = v; }
+    public void setRepoDefaultPublic(boolean v) { this.repoDefaultPublic = v; }
     public Instant lastActivity() { return lastActivity; }
 
     public java.util.UUID createdBy() { return createdBy; }
 
+    public void setFootprint(double cpus, double memGb) { this.zoneCpus = cpus; this.zoneMemGb = memGb; }
     public void setNode(String node) { this.node = node; }
     public void setVisibility(Visibility visibility) { this.visibility = visibility; }
     public void setCreatedBy(java.util.UUID createdBy) { this.createdBy = createdBy; }

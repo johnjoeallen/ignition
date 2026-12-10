@@ -50,8 +50,25 @@ public class AppComposeBuilder {
 
     private final IgnitionProperties props;
 
+    private net.dublinux.ignition.zone.QuotaService quotas;
+
     public AppComposeBuilder(IgnitionProperties props) {
         this.props = props;
+    }
+
+    /** Per-zone limits; unset (e.g. in unit tests) means the platform defaults from {@code props}. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setQuotas(net.dublinux.ignition.zone.QuotaService quotas) {
+        this.quotas = quotas;
+    }
+
+    private net.dublinux.ignition.zone.ZoneLimits limitsFor(String slug) {
+        if (quotas != null) {
+            return quotas.limits(slug);
+        }
+        var q = props.getQuotas();
+        return new net.dublinux.ignition.zone.ZoneLimits(q.getCpuForgejo(), q.getMemForgejo(), q.getCpuDind(), q.getMemDind(),
+                q.getCpuRunner(), q.getMemRunner(), q.getCpuApp(), q.getMemApp(), q.getCpuSvc(), q.getMemSvc());
     }
 
     /**
@@ -139,12 +156,12 @@ public class AppComposeBuilder {
                 svc.put("labels", l);
                 mergeEnvFile(svc, env);
                 ensurePortEnv(svc, webPort);
-                limit(svc, props.getQuotas().getCpuApp(), props.getQuotas().getMemApp());
+                limit(svc, limitsFor(slug).cpuApp(), limitsFor(slug).memApp());
             } else {
                 requireCleanImage(svcName, svc);
                 pinToDefaultNetwork(svc);
                 stripTraefikLabels(svc);
-                limit(svc, props.getQuotas().getCpuSvc(), props.getQuotas().getMemSvc());
+                limit(svc, limitsFor(slug).cpuSvc(), limitsFor(slug).memSvc());
             }
         }
 
