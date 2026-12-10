@@ -579,20 +579,55 @@ public class ZoneService {
      */
     public void setGitVisibility(String slug, boolean gitPublic, boolean repoDefaultPublic) {
         Zone zone = zones.find(slug).orElseThrow(() -> new IllegalArgumentException("no such team: " + slug));
-        boolean instanceChanged = zone.gitPublic() != gitPublic;
         zone.setGitPublic(gitPublic);
         zone.setRepoDefaultPublic(repoDefaultPublic);
         zones.save(zone);
-        if (instanceChanged) {
-            var r = docker.compose(dockerHost(zone), "zone-" + slug, render.zoneCompose(zone).toString(), "up", "-d");
-            if (!r.ok()) {
-                throw new IllegalStateException("saved, but applying it to the team's git failed: " + r.stderr());
-            }
-        }
+        // always apply (a no-op when nothing changed): repairs a team whose earlier apply never took
+        applyZoneCompose(zone, false);
         String problem = syncOrgVisibility(slug);
         if (problem != null) {
             throw new IllegalStateException("saved, but the team's org is not " + orgVisibility(slug) + " in Forgejo yet: " + problem);
         }
+        // Verify what an anonymous visitor really gets; if Forgejo still demands sign-in, recreate it once.
+        if (gitPublic && !anonymousCanViewOrg(slug)) {
+            applyZoneCompose(zone, true);
+            syncOrgVisibility(slug);
+            if (!anonymousCanViewOrg(slug)) {
+                throw new IllegalStateException("saved and the org is public, but Forgejo still refuses anonymous visitors"
+                        + " (HTTP " + forgejo.getAnonymous(slug, "/orgs/" + slug).status() + ") — check its REQUIRE_SIGNIN_VIEW setting");
+            }
+        }
+    }
+
+    private void applyZoneCompose(Zone zone, boolean recreateForgejo) {
+        var args = recreateForgejo ? new String[] {"up", "-d", "--force-recreate", "forgejo"} : new String[] {"up", "-d"};
+        var r = docker.compose(dockerHost(zone), "zone-" + zone.slug(), render.zoneCompose(zone).toString(), args);
+        if (!r.ok()) {
+            throw new IllegalStateException("saved, but applying it to the team's git failed: " + r.stderr());
+        }
+    }
+
+    /** Waits (Forgejo may be restarting) for an unauthenticated request for the org to succeed. */
+    private boolean anonymousCanViewOrg(String slug) {
+        for (int i = 0; i < 30; i++) {
+            var r = forgejo.getAnonymous(slug, "/orgs/" + slug);
+            if (r.ok()) {
+                return true;
+            }
+            if (r.status() == 401 || r.status() == 403 || r.status() == 404) {
+                // answered, and refused — but a restarting Forgejo can also answer oddly; give it a few tries
+                if (i >= 4) {
+                    return false;
+                }
+            }
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
     }
 
     /**

@@ -61,6 +61,11 @@ public class ForgejoClient {
         this.http = buildClient(props.isInsecureTls());
     }
 
+    /** A GET with no credentials — what an anonymous visitor would get. */
+    public Response getAnonymous(String slug, String path) {
+        return send(slug, "GET", path, null, null, "anonymous");
+    }
+
     public Response get(String slug, String path) {
         return send(slug, "GET", path, null);
     }
@@ -178,10 +183,12 @@ public class ForgejoClient {
                     : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body));
             HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(15))
-                    .header("Authorization", authorizationHeader)
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
                     .method(method.replace("(basic)", ""), pub);
+            if (authorizationHeader != null) {
+                rb.header("Authorization", authorizationHeader);
+            }
             if (edge != null) {
                 rb.header("Host", edge.gitHost());
             }
