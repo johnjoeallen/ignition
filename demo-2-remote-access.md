@@ -437,7 +437,7 @@ the apex).
 1. A repo with a `Dockerfile` and `.forgejo/workflows/deploy.yml`
    (copy [`examples/deploy.yml`](examples/deploy.yml)).
 2. Repo vars / secrets: `REGISTRY`, `REGISTRY_USER`, `CONTROL_URL`, `APP_NAME`,
-   `APP_PORT`, `DEPLOY_TOKEN`, `FORGEJO_TOKEN` — all seeded by **Create app**.
+   `APP_PORT`, `DEPLOY_TOKEN`, `IGNITION_FORGE_TOKEN` — all seeded by **Create app**.
 3. **The app's page → major / minor / fix** — `ignition-control` tags the next
    `vX.Y.Z` on `main` for that bump; the tag builds, pushes, deploys.
 4. Live at `https://<APP_NAME>.apps.quantum-badgers.ignition.classesarecode.net/`.

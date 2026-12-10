@@ -325,7 +325,7 @@ sequenceDiagram
     Ctl->>FJ: POST /orgs/slug/repos (private, auto_init)
     Ctl->>FJ: seed deploy.yml, Dockerfile, nginx.conf, index.html
     Ctl->>FJ: POST actions/variables (REGISTRY, CONTROL_URL, APP_NAME, APP_PORT, REGISTRY_USER)
-    Ctl->>FJ: PUT actions/secrets (DEPLOY_TOKEN, FORGEJO_TOKEN)
+    Ctl->>FJ: PUT actions/secrets (DEPLOY_TOKEN, IGNITION_FORGE_TOKEN)
     Ctl->>FJ: enable branch protection on main (no direct push, PRs only)
     Ctl-->>Dev: clone it, push, then Release
 ```
@@ -340,7 +340,7 @@ Seeded into the repo:
 | var `APP_NAME` | `<name>` | deploy payload; final URL |
 | var `APP_PORT` | `8080` | fixed — the app listens on 8080 / `$PORT` |
 | secret `DEPLOY_TOKEN` | the zone's `deploy-token` | bearer for `POST /deploy` |
-| secret `FORGEJO_TOKEN` | the zone bot's PAT (`write:package`) | `docker login` / `docker push` to the registry |
+| secret `IGNITION_FORGE_TOKEN` | the zone bot's PAT (`write:package`) | `docker login` / `docker push` to the registry |
 
 Because `createApp` is idempotent (v0.112.1), re-running **Create app** with an
 existing name re-applies all of the above — the repair path for old apps.
@@ -387,7 +387,7 @@ sequenceDiagram
     Note over Run: job image = code.forgejo.org/oci/docker:cli (bare Alpine + docker CLI)
     Run->>Run: apk add --no-cache nodejs curl
     Run->>Reg: actions/checkout@v4 (needs node)
-    Run->>Reg: docker login -u ignition-bot (FORGEJO_TOKEN, write:package)
+    Run->>Reg: docker login -u ignition-bot (IGNITION_FORGE_TOKEN, write:package)
     Run->>DinD: docker build -t REPO:SHA -t REPO:TAG .
     Run->>Reg: docker push REPO:SHA then docker push REPO:TAG
     Run->>Ctl: POST CONTROL_URL/deploy { app, image REPO:TAG, port } + Bearer DEPLOY_TOKEN
@@ -574,13 +574,13 @@ seeds two more repo settings:
 
 | Seeded | Value | Why |
 |---|---|---|
-| secret `FORGEJO_TOKEN` | the zone bot's PAT | the password for `docker login` / `docker push` |
+| secret `IGNITION_FORGE_TOKEN` | the zone bot's PAT | the password for `docker login` / `docker push` |
 | var `REGISTRY_USER` | `ignition-bot` | the **login user must match the token's owner** — a token authenticates as its user, and `docker login -u <someone-else>` with it is rejected |
 
 and the workflow pins the login user:
 
 ```yaml
-echo "${{ secrets.FORGEJO_TOKEN || github.token }}" \
+echo "${{ secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN || github.token }}" \
   | docker login "${{ vars.REGISTRY }}" \
       -u "${{ vars.REGISTRY_USER || github.actor }}" --password-stdin
 ```

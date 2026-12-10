@@ -216,7 +216,7 @@ public class ZoneService {
      * through the web UI with their password. In particular {@code
      * write:package}: the container registry (git.<slug>...) authenticates
      * with a token exactly like this one. {@link #createApp} seeds the zone
-     * bot's token as the repo's {@code FORGEJO_TOKEN} secret so CI can push;
+     * bot's token as the repo's {@code IGNITION_FORGE_TOKEN} secret so CI can push;
      * this scope is what lets a member's own PAT do the same from their
      * machine, or stand in for that secret in a hand-run of the workflow.
      * {@code write:X} implies read:X too. Deliberately excludes the one
@@ -1109,7 +1109,7 @@ public class ZoneService {
      * <p>Idempotent: run against a name that already exists it re-applies the
      * variables/secrets (and any starter file still missing), so "Create app"
      * doubles as "repair this app's deploy config" — the way a fix to what we
-     * seed (e.g. a new {@code FORGEJO_TOKEN}) reaches apps made before it.
+     * seed (e.g. a renamed {@code IGNITION_FORGE_TOKEN}) reaches apps made before it.
      */
     public ForgejoClient.Response createApp(String slug, String name, String description) {
         return createApp(slug, name, description, name);
@@ -1131,6 +1131,46 @@ public class ZoneService {
             s = s.substring(0, 40);
         }
         return s.replaceAll("-+$", "");
+    }
+
+    /**
+     * The name of the repo secret that carries the zone bot's token. <b>Not</b> {@code FORGEJO_TOKEN}: Forgejo 15
+     * refuses to store a secret whose name starts with {@code FORGEJO_} (HTTP 400 "invalid secret name" — the same
+     * rule as {@code GITEA_} and {@code GITHUB_}), though 11 accepted it. After that upgrade a repo seeded with the old
+     * name got no secret, the workflow fell back to the per-run token, and every push died with {@code unauthorized:
+     * reqPackageAccess}. The workflows read this name first and the old one second, so repos seeded before the
+     * upgrade (whose old secret survived) keep working until they are refreshed.
+     */
+    public static final String REGISTRY_TOKEN_SECRET = "IGNITION_FORGE_TOKEN";
+
+    /** Prefixes Forgejo reserves for itself; a secret that starts with one is refused (verified on 15.0). */
+    private static final java.util.List<String> RESERVED_SECRET_PREFIXES = java.util.List.of("FORGEJO_", "GITEA_", "GITHUB_");
+
+    static boolean validSecretName(String name) {
+        return RESERVED_SECRET_PREFIXES.stream().noneMatch(name::startsWith);
+    }
+
+    /**
+     * The repo variables and secrets the deploy and PR-preview workflows read — set on "Create app", and re-applied
+     * to every repo by the zone-wide refresh (so a fix to what we seed reaches apps made before it).
+     * Returns {@code false} if a secret could not be stored; that is never silent, because CI would then fall back
+     * to a token that cannot push.
+     */
+    boolean seedDeployConfig(String slug, String name, Zone zone) {
+        setVar(slug, name, "REGISTRY", zone.gitHost());
+        setVar(slug, name, "CONTROL_URL", props.getPublicUrl().replaceAll("/+$", ""));
+        setVar(slug, name, "APP_NAME", name);
+        setVar(slug, name, "APP_PORT", Integer.toString(APP_PORT));
+        boolean ok = setSecret(slug, name, "DEPLOY_TOKEN", zones.secret(slug, "deploy-token"));
+
+        // Registry auth for `docker push` in the deploy workflow. The per-run Actions token (github.token) can't
+        // write to Forgejo's container registry — verified on 15.0: it can't even open an upload (401), however the
+        // job's `permissions:` are set. So we seed a real user token: the zone bot's PAT (site admin, all scopes,
+        // so it can always write the org's packages), plus the username to `docker login` with. github.actor on a
+        // console release is this same bot, but pinning REGISTRY_USER keeps the login working whoever triggers it.
+        setVar(slug, name, "REGISTRY_USER", ProvisioningService.BOT_USER);
+        ok &= setSecret(slug, name, REGISTRY_TOKEN_SECRET, zones.secret(slug, "forgejo_token"));
+        return ok;
     }
 
     /** {@code name} must already be the sanitised key; {@code displayName} is what the person typed. */
@@ -1174,28 +1214,18 @@ public class ZoneService {
         ensureLabel(slug, name, "deploy-preview", "3fb950",
                 "Deploy this PR to a throwaway preview environment");
 
-        setVar(slug, name, "REGISTRY", zone.gitHost());
-        setVar(slug, name, "CONTROL_URL", props.getPublicUrl().replaceAll("/+$", ""));
-        setVar(slug, name, "APP_NAME", name);
-        setVar(slug, name, "APP_PORT", Integer.toString(APP_PORT));
-        setSecret(slug, name, "DEPLOY_TOKEN", zones.secret(slug, "deploy-token"));
-
-        // Registry auth for `docker push` in the deploy workflow. The per-run
-        // Actions token (github.token) can't write to Forgejo's container
-        // registry — a package push is rejected with `unauthorized:
-        // reqPackageAccess` regardless of the job's `permissions:` block. So we
-        // seed a real user token: the zone bot's PAT (site admin, all scopes,
-        // so it can always write the org's packages), plus the matching
-        // username to `docker login` with. github.actor on a console release is
-        // this same bot (it POSTs the tag), but pinning REGISTRY_USER keeps the
-        // login working no matter who triggers the run.
-        setVar(slug, name, "REGISTRY_USER", ProvisioningService.BOT_USER);
-        setSecret(slug, name, "FORGEJO_TOKEN", zones.secret(slug, "forgejo_token"));
+        boolean configured = seedDeployConfig(slug, name, zone);
 
         // After seeding, not before — the scaffold commits above go straight
         // to main themselves, so protecting it first would just block them.
         protectMainBranch(slug, name);
 
+        if (!configured) {
+            // The repo exists and the rest was applied, but CI cannot push without the token: say so, don't claim success.
+            return new ForgejoClient.Response(502, tools.jackson.databind.json.JsonMapper.builder().build().createObjectNode().put("message",
+                    "created " + name + ", but Forgejo refused to store its CI secrets — pushes from CI will fail "
+                            + "(see the control-plane log)"));
+        }
         // A 409 from the create is expected on a repair run — the config above
         // still applied, so report success to the console.
         return existed
@@ -1350,7 +1380,13 @@ public class ZoneService {
 
     /** Refreshes every repo in the zone (one PR each, where anything is stale). */
     public java.util.List<RefreshResult> reseedWorkflows(String slug) {
-        return repos(slug).stream().map(r -> refreshWorkflows(slug, r.name())).toList();
+        Zone zone = zones.find(slug).orElseThrow(() -> new IllegalStateException("no such zone: " + slug));
+        return repos(slug).stream().map(r -> {
+            // the variables and secrets first (this is what repairs a repo CI can no longer push from), then the files
+            boolean configured = seedDeployConfig(slug, r.name(), zone);
+            RefreshResult files = refreshWorkflows(slug, r.name());
+            return configured ? files : new RefreshResult(r.name(), files.upToDate(), true, files.prUrl());
+        }).toList();
     }
 
     private void putFile(String slug, String repo, String path, String content, String message) {
@@ -1382,13 +1418,18 @@ public class ZoneService {
         }
     }
 
-    private void setSecret(String slug, String repo, String key, String value) {
+    private boolean setSecret(String slug, String repo, String key, String value) {
+        if (!validSecretName(key)) {
+            throw new IllegalArgumentException("Forgejo refuses secret names starting with "
+                    + RESERVED_SECRET_PREFIXES + ": " + key);
+        }
         var res = forgejo.put(slug, "/repos/" + slug + "/" + repo + "/actions/secrets/" + key,
                 Map.of("data", value));
         if (!res.ok()) {
-            log.warn("zone {}: setting secret {} on {} failed ({}): {}",
+            log.error("zone {}: setting secret {} on {} failed ({}): {}",
                     slug, key, repo, res.status(), res.message());
         }
+        return res.ok();
     }
 
     private static String scaffold(String name) {

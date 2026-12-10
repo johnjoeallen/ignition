@@ -270,3 +270,13 @@ Where it differs from the design above:
   (`docker run … tar -xpf /restore/data.tar`), but there is no button.
 - `ZoneService.forceOrgVisibilityInDb` (the Forgejo 11 org-visibility
   workaround) can be removed once no team is on v11.
+
+## Found by testing 15.0: reserved secret names
+
+Run against a real 15.0 (and 11) with a real runner: **Forgejo 15 refuses to store a repo secret named
+`FORGEJO_TOKEN`** (HTTP 400 "invalid secret name"; the same rule as `GITEA_` / `GITHUB_`; 11 accepted it). A secret
+stored before the upgrade survives it, is still listed, and is still passed to jobs (push and pull_request events) —
+but it can't be re-set. Ignition seeded its CI registry token under that name, so repos seeded after an upgrade had no
+token, fell back to `github.token`, and `docker push` failed with `unauthorized: reqPackageAccess`. The seeded secret is
+now `IGNITION_FORGE_TOKEN` (see `CLAUDE.md`); the zone-wide **Refresh workflows** repairs the rest. Also verified on
+15.0: the automatic Actions token still cannot start a package upload (401), and the bot's token still can (202).

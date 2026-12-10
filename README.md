@@ -137,7 +137,7 @@ to create the platform admin. Then from the console:
 **Create app** in the team console seeds the repo with a starter `Dockerfile`
 and `.forgejo/workflows/deploy.yml` ([`examples/deploy.yml`](examples/deploy.yml))
 plus every var/secret that workflow needs — `REGISTRY`, `REGISTRY_USER`,
-`CONTROL_URL`, `APP_NAME`, `APP_PORT`, `DEPLOY_TOKEN`, `FORGEJO_TOKEN` — so
+`CONTROL_URL`, `APP_NAME`, `APP_PORT`, `DEPLOY_TOKEN`, `IGNITION_FORGE_TOKEN` — so
 there's nothing to wire up by hand.
 
 Builds **start from a release** — on an app's page in the team console the team

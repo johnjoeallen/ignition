@@ -49,7 +49,7 @@ jobs:
           N="${{ github.event.pull_request.number }}"
           APP="${{ github.event.repository.name }}-pr-$N"
           SHA="${{ github.event.pull_request.head.sha }}"
-          echo "${{ secrets.FORGEJO_TOKEN || github.token }}" \
+          echo "${{ secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN || github.token }}" \
             | docker login "${{ vars.REGISTRY }}" -u "${{ vars.REGISTRY_USER || github.actor }}" --password-stdin
           # Build args for the Dockerfile: declare `ARG VERSION` etc. to use them.
           docker build \
@@ -70,7 +70,7 @@ jobs:
           URL="https://$APP.apps.$HOST_SUFFIX/"
           curl -fsS -X POST \
             "${{ github.api_url }}/repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
-            -H "Authorization: token ${{ secrets.FORGEJO_TOKEN }}" \
+            -H "Authorization: token ${{ secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN }}" \
             -H 'content-type: application/json' \
             -d "{\"body\": \"🚀 Preview deployed: $URL\"}" || true
 
@@ -94,4 +94,4 @@ jobs:
             -d "{\"app\": \"$APP\"}" || true
           curl -fsS -X DELETE \
             "${{ github.api_url }}/packages/${{ github.repository_owner }}/container/${{ github.event.repository.name }}/pr-$N" \
-            -H "Authorization: token ${{ secrets.FORGEJO_TOKEN }}" || true
+            -H "Authorization: token ${{ secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN }}" || true

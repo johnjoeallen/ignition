@@ -78,7 +78,7 @@ credential; it never leaves the controller, and nobody signs in as it.)
 **Create app** in the team console makes the repo and seeds it with a starter
 `Dockerfile`, `.forgejo/workflows/deploy.yml` (see `examples/deploy.yml`), and
 every variable/secret that workflow needs — `REGISTRY`, `REGISTRY_USER`,
-`CONTROL_URL`, `APP_NAME`, `APP_PORT`, `DEPLOY_TOKEN`, `FORGEJO_TOKEN`. The
+`CONTROL_URL`, `APP_NAME`, `APP_PORT`, `DEPLOY_TOKEN`, `IGNITION_FORGE_TOKEN`. The
 team admin clicks **major** / **minor** / **fix** on the app's page — which
 tags the next `vX.Y.Z` on `main` for that bump — and that tag builds, pushes,
 and deploys `APP_NAME.apps.<slug>.ignition.example`.

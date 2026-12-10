@@ -390,10 +390,12 @@ public class ZoneConsoleController {
         var results = zones.reseedWorkflows(slug);
         long prs = results.stream().filter(r -> r.prUrl() != null).count();
         long failed = results.stream().filter(ZoneService.RefreshResult::failed).count();
-        return redirect(slug, prs == 0 && failed == 0
+        String creds = "CI variables and secrets re-applied in " + results.size() + " repo" + (results.size() == 1 ? "" : "s");
+        return redirect(slug, creds + "; " + (prs == 0
                 ? "workflows already up to date"
-                : prs + " PR" + (prs == 1 ? "" : "s") + " open to refresh workflows — merge them in each repo"
-                        + (failed == 0 ? "" : "; " + failed + " failed (see the log)"));
+                : prs + " PR" + (prs == 1 ? "" : "s") + " open to refresh workflows — merge them in each repo "
+                        + "(and update open PR branches from main)")
+                + (failed == 0 ? "" : "; " + failed + " failed (see the log)"));
     }
 
     @PostMapping("/teams/{slug}/repos/release")

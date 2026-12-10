@@ -34,11 +34,14 @@
 #   REGISTRY_USER the Forgejo user to `docker login` as  (the zone bot; set by Create app)
 # Repo secrets (Settings -> Actions -> Secrets):
 #   DEPLOY_TOKEN   the zone's CI token (state/zones/<slug>/deploy-token)
-#   FORGEJO_TOKEN  a real user token with write:package — set by Create app to
+#   IGNITION_FORGE_TOKEN  a real user token with write:package — set by Create app to
 #                  the zone bot's PAT. Required: the automatic per-run Actions
 #                  token (github.token) CANNOT push to Forgejo's container
 #                  registry (it gets `unauthorized: reqPackageAccess` however
 #                  `permissions:` is set), so a package push needs this.
+#                  (Not named FORGEJO_TOKEN: Forgejo 15 refuses to store a secret
+#                  whose name starts with FORGEJO_. A FORGEJO_TOKEN set before the
+#                  upgrade keeps working as the fallback below.)
 
 name: build and deploy
 
@@ -89,7 +92,7 @@ jobs:
             CHANNEL=release
             TAG=$(printf '%s' "$GITHUB_REF_NAME" | tr '/' '-')
           fi
-          echo "${{ secrets.FORGEJO_TOKEN || github.token }}" \
+          echo "${{ secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN || github.token }}" \
             | docker login "${{ vars.REGISTRY }}" -u "${{ vars.REGISTRY_USER || github.actor }}" --password-stdin
           docker build -t "$REPO:${{ github.sha }}" -t "$REPO:$TAG" .
           docker push "$REPO:${{ github.sha }}"

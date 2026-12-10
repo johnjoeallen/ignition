@@ -165,6 +165,16 @@ errors, 5xx, or 404 (the edge's "no such route"). Not live → the console shows
 `restart`s any that are running but failing. `app.running` is only the fallback if
 the node can't be reached.
 
+**The CI registry credential is a repo secret named `IGNITION_FORGE_TOKEN`, never `FORGEJO_TOKEN`.** Forgejo 15
+refuses to store any secret whose name starts with `FORGEJO_` (HTTP 400 "invalid secret name", like `GITEA_`/`GITHUB_`);
+11 accepted it. After the 11→15 upgrade a repo seeded with the old name got *no* secret, the workflow fell back to
+`github.token`, and every `docker push` died with `unauthorized: reqPackageAccess` (reproduced on a real 15.0 + runner;
+the per-run token can't even open an upload there). `seedDeployConfig` sets it and *reports* a refusal; the console's
+**Refresh workflows** re-applies every repo's variables and secrets zone-wide and opens the workflow-update PRs; the
+workflows read the new name first and the old one second, so repos seeded before the upgrade (their old secret survives
+and is still passed to jobs) keep working until refreshed. A repo created after the upgrade needs the refresh PR merged
+(and open PR branches updated from `main`) before its CI can push.
+
 **Runtime config is the repo's `.env`.** `AppService` also fetches `.env` at the
 deploy's `ref` and `AppComposeBuilder` merges its `KEY=VALUE` lines into the web
 service's `environment:` (`.env` wins over a `compose.yaml` default; `PORT` stays
