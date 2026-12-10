@@ -588,8 +588,49 @@ public class ZoneService {
             if (!r.ok()) {
                 throw new IllegalStateException("saved, but applying it to the team's git failed: " + r.stderr());
             }
-            ensureOrg(slug);   // patches the org's visibility to match
         }
+        String problem = syncOrgVisibility(slug);
+        if (problem != null) {
+            throw new IllegalStateException("saved, but the team's org is not " + orgVisibility(slug) + " in Forgejo yet: " + problem);
+        }
+    }
+
+    /**
+     * Sets the zone's org to the stored visibility and <em>verifies</em> it. Forgejo has usually just
+     * been restarted (REQUIRE_SIGNIN_VIEW), so wait for its API first, then retry the patch.
+     * Returns null on success, else why it didn't take.
+     */
+    private String syncOrgVisibility(String slug) {
+        String want = orgVisibility(slug);
+        String last = "Forgejo did not answer";
+        for (int i = 0; i < 30; i++) {
+            var cur = forgejo.get(slug, "/orgs/" + slug);
+            if (cur.ok()) {
+                if (want.equals(cur.body().path("visibility").asText(""))) {
+                    return null;
+                }
+                var patched = forgejo.patch(slug, "/orgs/" + slug, Map.of("visibility", want));
+                last = patched.ok() ? "Forgejo accepted the change but still reports '"
+                        + (patched.body() == null ? "" : patched.body().path("visibility").asText("")) + "'"
+                        : "Forgejo said (%d): %s".formatted(patched.status(), patched.message());
+                if (patched.ok() && patched.body() != null && want.equals(patched.body().path("visibility").asText(""))) {
+                    return null;
+                }
+            } else {
+                last = "Forgejo said (%d): %s".formatted(cur.status(), cur.message());
+                if (cur.status() == 404) {
+                    ensureOrg(slug);   // org missing — create it with the right visibility
+                }
+            }
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "interrupted";
+            }
+        }
+        log.warn("zone {}: org visibility {} did not apply: {}", slug, want, last);
+        return last;
     }
 
     // --- Forgejo repos -----------------------------------------------------
