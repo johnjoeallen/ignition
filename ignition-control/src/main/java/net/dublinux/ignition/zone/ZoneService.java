@@ -54,12 +54,15 @@ public class ZoneService {
     private final TraefikDynamicConfig traefik;
     private final ProvisioningStatusRepository statuses;
     private final IgnitionProperties props;
+    private final net.dublinux.ignition.app.AppConfigRepository appConfigs;
 
     public ZoneService(ZoneRepository zones, NodeRepository nodes, AppRepository apps,
                        net.dublinux.ignition.app.DevDeploymentRepository devApps,
                        ForgejoClient forgejo, ReleaseService releases, DockerCli docker,
                        RenderService render, TraefikDynamicConfig traefik,
-                       ProvisioningStatusRepository statuses, IgnitionProperties props) {
+                       ProvisioningStatusRepository statuses, IgnitionProperties props,
+                       net.dublinux.ignition.app.AppConfigRepository appConfigs) {
+        this.appConfigs = appConfigs;
         this.zones = zones;
         this.nodes = nodes;
         this.apps = apps;
@@ -455,13 +458,13 @@ public class ZoneService {
      * account, which owns every zone, already owns it after the first call).
      * Returns the {@code Owners} team id, or -1 if it couldn't be found.
      */
-    /** {@code private} or {@code public}, per {@link IgnitionProperties#isPrivateRepos()} — platform-wide, not per-team. */
-    private String orgVisibility() {
-        return props.isPrivateRepos() ? "private" : "public";
+    /** The org is {@code public} only if the team's git is set public (stored on the zone row). */
+    private String orgVisibility(String slug) {
+        return zones.find(slug).map(Zone::gitPublic).orElse(false) ? "public" : "private";
     }
 
     private int ensureOrg(String slug) {
-        String visibility = orgVisibility();
+        String visibility = orgVisibility(slug);
         var created = forgejo.post(slug, "/orgs", Map.of("username", slug, "visibility", visibility));
         if (!created.ok()) {
             log.debug("zone {}: org create said ({}): {} — fine if it already exists",
@@ -521,20 +524,27 @@ public class ZoneService {
     }
 
     /**
-     * No SSO in this demo, so a private repo just hides work from the rest of
-     * the team for no benefit — force every repo in the org public, including
-     * ones created some other way (self-heals like the org visibility above).
+     * Self-heal from the database. Each repo's wanted visibility is its {@code app_config.repo_public}
+     * (set explicitly, or recorded when the repo was created); Forgejo is patched to match. A repo
+     * with no recorded value (made by {@code git push}, or before this existed) is <em>adopted</em>:
+     * its current Forgejo value is recorded, so the database is the truth from then on.
      */
-    /** Self-heal: brings every repo's visibility in line with {@link IgnitionProperties#isPrivateRepos()}. */
     private void fixRepoVisibility(String slug, JsonNode repoList) {
         if (repoList == null || !repoList.isArray()) {
             return;
         }
-        boolean wantPrivate = props.isPrivateRepos();
         for (JsonNode r : repoList) {
+            String name = r.path("name").asText("");
             boolean isPrivate = r.path("private").asBoolean(false);
+            var key = new DeployedApp.Key(slug, name);
+            var cfg = appConfigs.findById(key).orElseGet(() -> new net.dublinux.ignition.app.AppConfig(slug, name, null));
+            if (cfg.repoPublic() == null) {
+                cfg.setRepoPublic(!isPrivate);
+                appConfigs.save(cfg);
+                continue;
+            }
+            boolean wantPrivate = !cfg.repoPublic();
             if (isPrivate != wantPrivate) {
-                String name = r.path("name").asText("");
                 var patched = forgejo.patch(slug, "/repos/" + slug + "/" + name, Map.of("private", wantPrivate));
                 if (patched.ok()) {
                     log.info("zone {}: repo {} was {}, made {}", slug, name,
@@ -544,6 +554,41 @@ public class ZoneService {
                             slug, name, wantPrivate ? "private" : "public", patched.status(), patched.message());
                 }
             }
+        }
+    }
+
+    /** Sets one repo public or private: recorded in the database first, then pushed to Forgejo. */
+    public ForgejoClient.Response setRepoPublic(String slug, String repo, boolean isPublic) {
+        var cfg = appConfigs.findById(new DeployedApp.Key(slug, repo))
+                .orElseGet(() -> new net.dublinux.ignition.app.AppConfig(slug, repo, null));
+        cfg.setRepoPublic(isPublic);
+        appConfigs.save(cfg);
+        return forgejo.patch(slug, "/repos/" + slug + "/" + repo, Map.of("private", !isPublic));
+    }
+
+    /** The repo's recorded visibility: true = public. Falls back to the team default. */
+    public boolean repoIsPublic(String slug, String repo) {
+        return appConfigs.findById(new DeployedApp.Key(slug, repo)).map(net.dublinux.ignition.app.AppConfig::repoPublic)
+                .orElse(zones.find(slug).map(Zone::repoDefaultPublic).orElse(false));
+    }
+
+    /**
+     * Team-level git visibility. {@code gitPublic}: anonymous visitors may browse the team's Forgejo
+     * (public repos only) — applied by re-rendering the zone compose ({@code REQUIRE_SIGNIN_VIEW}) and
+     * {@code up -d}, a few seconds' Forgejo restart. {@code repoDefaultPublic}: where new repos start.
+     */
+    public void setGitVisibility(String slug, boolean gitPublic, boolean repoDefaultPublic) {
+        Zone zone = zones.find(slug).orElseThrow(() -> new IllegalArgumentException("no such team: " + slug));
+        boolean instanceChanged = zone.gitPublic() != gitPublic;
+        zone.setGitPublic(gitPublic);
+        zone.setRepoDefaultPublic(repoDefaultPublic);
+        zones.save(zone);
+        if (instanceChanged) {
+            var r = docker.compose(dockerHost(zone), "zone-" + slug, render.zoneCompose(zone).toString(), "up", "-d");
+            if (!r.ok()) {
+                throw new IllegalStateException("saved, but applying it to the team's git failed: " + r.stderr());
+            }
+            ensureOrg(slug);   // patches the org's visibility to match
         }
     }
 
@@ -944,9 +989,8 @@ public class ZoneService {
 
     /**
      * "Create an app" — an app <em>is</em> its repo. Creates the repo in the
-     * zone's org (private or public per {@link IgnitionProperties#isPrivateRepos()},
-     * platform-wide — org membership already governs who can see it either
-     * way; private additionally keeps it off anyone unauthenticated), then
+     * zone's org (private or public per the team's default for new repos,
+     * recorded in the database so the visibility can be self-healed), then
      * seeds it with a starter {@code Dockerfile} +
      * page and the deploy workflow, and sets the repo variables/secrets that
      * workflow needs — so the team can clone, push, and hit Release with
@@ -984,10 +1028,13 @@ public class ZoneService {
         ensureOrg(slug);
         ForgejoClient.Response repo = forgejo.post(slug, "/orgs/" + slug + "/repos", Map.of(
                 "name", name, "description", description == null ? "" : description,
-                "private", props.isPrivateRepos(), "auto_init", true));
+                "private", !zones.find(slug).map(Zone::repoDefaultPublic).orElse(false), "auto_init", true));
         boolean existed = repo.status() == 409;
         if (!repo.ok() && !existed) {
             return repo;
+        }
+        if (!existed) {   // record it, so the self-heal has the truth
+            setRepoPublic(slug, name, zones.find(slug).map(Zone::repoDefaultPublic).orElse(false));
         }
         if (existed) {
             log.info("zone {}: app {} already exists — re-applying deploy config", slug, name);

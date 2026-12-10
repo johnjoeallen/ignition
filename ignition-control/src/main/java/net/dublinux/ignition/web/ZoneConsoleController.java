@@ -464,6 +464,8 @@ public class ZoneConsoleController {
                 new net.dublinux.ignition.app.DeployedApp.Key(slug, repo))
                 .map(AppConfig::idleTtlMinutes).orElse(null)));
         model.addAttribute("canManageApp", currentUser.isZoneAdmin(slug));
+        model.addAttribute("repoPublic", zones.repoIsPublic(slug, repo));
+        model.addAttribute("gitPublic", zones.get(slug).map(Zone::gitPublic).orElse(false));
         var releaseApp = apps.listForZone(slug).stream().filter(x -> x.name().equals(repo)).findFirst();
         String releaseBase = zones.get(slug).map(Zone::baseDomain).orElse("");
         model.addAttribute("releaseDeployed", releaseApp.isPresent());
@@ -582,6 +584,33 @@ public class ZoneConsoleController {
         var res = zones.updateRepoDescription(slug, repo, description);
         return redirectRepo(slug, repo, res.ok() ? "description updated"
                 : "Forgejo said (%d): %s".formatted(res.status(), res.message()));
+    }
+
+    /** A repo's code visibility (public / private) — team admins only. */
+    @PostMapping("/teams/{slug}/repos/{repo}/visibility")
+    public String setRepoVisibility(@PathVariable String slug, @PathVariable String repo,
+                                    @RequestParam boolean makePublic) {
+        if (!currentUser.isZoneAdmin(slug)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "only a team admin can change a repo's visibility");
+        }
+        var res = zones.setRepoPublic(slug, repo, makePublic);
+        return redirectRepo(slug, repo, res.ok() ? "code is now " + (makePublic ? "public" : "private")
+                : "saved, but Forgejo said (%d): %s".formatted(res.status(), res.message()));
+    }
+
+    /** Team-level git visibility: public instance? and the default for new repos. */
+    @PostMapping("/teams/{slug}/git-visibility")
+    public String setGitVisibility(@PathVariable String slug, @RequestParam(defaultValue = "false") boolean gitPublic,
+                                   @RequestParam(defaultValue = "false") boolean repoDefaultPublic) {
+        if (!currentUser.isZoneAdmin(slug)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "only a team admin can change git visibility");
+        }
+        try {
+            zones.setGitVisibility(slug, gitPublic, repoDefaultPublic);
+            return "redirect:/teams/" + slug + "?m=" + enc("git visibility saved");
+        } catch (RuntimeException e) {
+            return "redirect:/teams/" + slug + "?m=" + enc(e.getMessage());
+        }
     }
 
     /** Opening an issue creates its branch too — see {@link net.dublinux.ignition.zone.ZoneService#createIssue}. */

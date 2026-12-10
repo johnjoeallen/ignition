@@ -48,7 +48,8 @@ services:
       FORGEJO__service__DISABLE_REGISTRATION: "true"
       FORGEJO__security__INSTALL_LOCK: "true"
       FORGEJO__repository__ENABLE_PUSH_CREATE_USER: "true"
-      FORGEJO__repository__DEFAULT_PUSH_CREATE_PRIVATE: "false"
+      FORGEJO__repository__DEFAULT_PUSH_CREATE_PRIVATE: "${GIT_PUSH_CREATE_PRIVATE}"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "${GIT_REQUIRE_SIGNIN}"
       FORGEJO__webhook__ALLOWED_HOST_LIST: "*"
       FORGEJO__migrations__ALLOWED_DOMAINS: "*"
     labels:

@@ -217,6 +217,16 @@ new digest for any container labelled
 on every deployed web container, so teams get auto-reload without touching
 their repo — and never touches Traefik/Forgejo/DinD/runners.
 
+**Git visibility lives in the database, and Forgejo is healed to it.** Three layers:
+`zone.git_public` (anonymous visitors may browse the team's Forgejo — rendered into the
+zone compose as `REQUIRE_SIGNIN_VIEW`, so toggling it `up -d`s the zone), `zone.repo_default_public`
+(where *new* repos start; `IGN_PRIVATE_REPOS` is only the initial value for a new team), and
+`app_config.repo_public` per repo (null = not yet recorded). A repo is anonymously readable only if the
+instance **and** the repo are public. `ZoneService.fixRepoVisibility` patches Forgejo to the recorded
+value on every repo-list load; a repo with no recorded value (made by `git push`) is *adopted* — its
+current Forgejo value is recorded. Never read `IGN_PRIVATE_REPOS` for an existing team. This is about the
+**code repo**, not the app's runtime URL (task 4's per-app `visibility`).
+
 **One central control plane, not an agent per node.** `ignition-control`
 orchestrates across nodes: platform-admin access is a real login (email +
 password, `PLATFORM_ADMIN` role — not a static token), each zone's
