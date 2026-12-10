@@ -1,7 +1,7 @@
 # Forgejo upgrade plan
 
-Status: **plan only, nothing built.** Written 2026-12-10, updated the same day
-with the decisions below.
+Status: **built (0.122.0), not yet run against a real team.** Written 2026-12-10.
+The "As built" section at the end lists where the code differs from the design.
 
 ## Decisions
 
@@ -197,3 +197,76 @@ has a job running.
    failure on a copy and confirm the rollback.
 6. Update the pins in `README.md` and `deploy-iris.md`, and add an upgrade note
    under `docs/`.
+
+## As built
+
+Code: `net.dublinux.ignition.upgrade` (`ForgejoUpgradeService`, `ForgejoUpgrade`,
+`ForgejoUpgradeRepository`), migration `V16__forgejo_images_and_upgrades.sql`,
+`Zone.forgejoImage()/runnerImage()`, the teams page (`teams.html`) and
+`PlatformConsoleController` (`POST /teams/{slug}/git-upgrade`,
+`GET /teams/{slug}/git-version`). Config: `ignition.forgejo.lts-lines`,
+`runner-image`, `restore-point-days`.
+
+Verified:
+
+- Unit tests drive the whole state machine with a fake Docker: success, and a
+  forced failure at the pull, the free-space check, the backup, the start, the
+  version check and the admin-API check; a rollback that itself fails; recovery
+  after a restart.
+- The real backup / restore shell commands and a real **v11.0.16 → 15.0.12**
+  migration were run against Forgejo containers on a scratch volume: repos and
+  the admin token survived the upgrade, and restoring the copy brought v11 back
+  with a repo created after the upgrade gone.
+- The migration chain V1–V16 applies cleanly to an empty Postgres.
+
+Where it differs from the design above:
+
+- **No `forgejo dump`.** The restore point is the cold volume copy only. It
+  restores byte for byte, which a dump does not, and a dump would double the
+  disk use. Forgejo's own advice to take a dump is not followed.
+- **"Upgrade available" covers a newer LTS line and a newer patch.** A newer
+  line is decided from the team's pinned image against the newest entry in
+  `lts-lines`. A newer patch (`15.0.12` → `15.0.13`, same `15.0` tag) is found
+  by a background check (every 6 hours, and on the **Check for git updates**
+  button): it pulls each LTS tag once per node and compares the image behind it
+  with the image each team's Forgejo container runs. The result is cached, so
+  the teams page makes no Docker or registry call. A patch upgrade runs the same
+  backup / upgrade / verify / rollback. Because the tag has moved by then, the
+  run records the exact previous image id first, and a rollback re-tags that id
+  and starts without pulling.
+- **Progress panel.** Clicking **Upgrade git** (after the confirm) opens a
+  modal that lists every step and updates once a second: pulling the image,
+  waiting for CI jobs (with how many are running), checking free space, stopping
+  git and CI, snapshotting the volume, starting the new version, waiting for
+  health, verifying. Each shows pending / running / done / failed / skipped with
+  a detail line. If the run fails, the failed step is marked and the rollback
+  steps (restore the snapshot, start the previous version, check it works) are
+  appended. **Cancel upgrade** shows while it waits for jobs. **OK** is enabled
+  only when the run has finished, and records that the result was seen
+  (`forgejo_upgrade.acknowledged`); until then the teams page reopens the panel
+  on load, so a result is never missed. Steps are persisted
+  (`forgejo_upgrade_step`), so the panel survives a reload or restart. The
+  teams table keeps a **Progress** button for an active or unseen run.
+- **Running CI jobs.** The upgrade does not interrupt them: it waits. A run
+  first sits in `WAITING_FOR_JOBS` until the team's Docker-in-Docker sandbox
+  (where every CI step runs, and nothing else) has had no running containers
+  for 3 polls in a row (10 s apart), checks again under the platform lock, and
+  only then stops git. It gives up after `ignition.forgejo.idle-wait` (default
+  30 minutes) and changes nothing, and can be cancelled while it waits. Several
+  teams may wait at once; only one runs its backup/upgrade/verify at a time.
+  New jobs are **not** blocked while it waits (Forgejo has no way to pause the
+  runner without killing a running job), and a job that is only *queued* (no
+  container yet) is invisible to the check, so a job that starts in the gap, or
+  was queued, is cancelled when git stops. The settle window keeps that gap
+  small.
+- **The version column** shows the pinned tag at once and swaps in the live
+  `GET /api/v1/version` result from the browser, so the page never waits on 80
+  Forgejos.
+- **The runner image is pinned per team** (`zone.runner_image`) but nothing
+  upgrades it yet; it stays at `:13`.
+- **Not done:** a manual "restore the last restore point" action for a problem
+  found after a successful upgrade. The restore volume is kept for
+  `restore-point-days` (default 7) so an operator can do it by hand
+  (`docker run … tar -xpf /restore/data.tar`), but there is no button.
+- `ZoneService.forceOrgVisibilityInDb` (the Forgejo 11 org-visibility
+  workaround) can be removed once no team is on v11.

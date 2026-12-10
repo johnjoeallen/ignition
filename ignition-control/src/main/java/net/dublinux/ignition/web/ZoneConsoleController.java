@@ -589,7 +589,7 @@ public class ZoneConsoleController {
     /** A repo's code visibility (public / private) — team admins only. */
     @PostMapping("/teams/{slug}/repos/{repo}/visibility")
     public String setRepoVisibility(@PathVariable String slug, @PathVariable String repo,
-                                    @RequestParam boolean makePublic) {
+                                    @RequestParam(defaultValue = "false") boolean makePublic) {
         if (!currentUser.isZoneAdmin(slug)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "only a team admin can change a repo's visibility");
         }

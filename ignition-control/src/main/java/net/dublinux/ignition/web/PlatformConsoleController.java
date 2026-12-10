@@ -39,12 +39,15 @@ public class PlatformConsoleController {
     private final ZoneAccessService access;
     private final TeamNameSuggester nameSuggester;
     private final net.dublinux.ignition.zone.QuotaService quotas;
+    private final net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades;
 
     public PlatformConsoleController(NodeService nodes, NodeSshKey sshKey, ZoneService zones, AppService apps,
                                      ProvisioningService provisioning, CurrentUser currentUser,
                                      ZoneAccessService access, TeamNameSuggester nameSuggester,
-                                     net.dublinux.ignition.zone.QuotaService quotas) {
+                                     net.dublinux.ignition.zone.QuotaService quotas,
+                                     net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades) {
         this.quotas = quotas;
+        this.upgrades = upgrades;
         this.nodes = nodes;
         this.sshKey = sshKey;
         this.zones = zones;
@@ -93,6 +96,21 @@ public class PlatformConsoleController {
         Map<String, ProvisioningService.Status> provisioningRows = new java.util.LinkedHashMap<>();
         zoneList.forEach(z -> provisioning.status(z.slug()).ifPresent(s -> provisioningRows.put(z.slug(), s)));
 
+        if (admin) {
+            Map<String, net.dublinux.ignition.upgrade.ForgejoUpgradeService.Availability> upgradable = new java.util.LinkedHashMap<>();
+            Map<String, net.dublinux.ignition.upgrade.ForgejoUpgrade> lastUpgrade = new java.util.LinkedHashMap<>();
+            zoneList.forEach(z -> {
+                upgradable.put(z.slug(), upgrades.availability(z));
+                upgrades.last(z.slug()).ifPresent(u -> lastUpgrade.put(z.slug(), u));
+            });
+            // reopen the progress panel for an upgrade that is still running, or finished but not yet seen
+            String openUpgrade = lastUpgrade.entrySet().stream()
+                    .filter(e -> e.getValue().state().active() || !e.getValue().acknowledged())
+                    .map(Map.Entry::getKey).findFirst().orElse("");
+            model.addAttribute("openUpgrade", openUpgrade);
+            model.addAttribute("upgradable", upgradable);
+            model.addAttribute("lastUpgrade", lastUpgrade);
+        }
         model.addAttribute("nodeNames", nodeRows.stream().map(r -> r.node().name()).toList());
         model.addAttribute("zones", zoneList);
         model.addAttribute("myRoles", myRoles);
@@ -149,8 +167,86 @@ public class PlatformConsoleController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    /** The version a team's Forgejo reports right now — the teams page fills its "git" cell from this. */
+    @GetMapping("/teams/{slug}/git-version")
+    @ResponseBody
+    public Map<String, String> gitVersion(@PathVariable String slug) {
+        return Map.of("version", upgrades.runningVersion(slug).orElse(""));
+    }
+
+    /** Platform admin: upgrade a team's Forgejo to the newest LTS line. Backs up first; restores itself on failure. */
+    @PostMapping("/teams/{slug}/git-upgrade")
+    public String upgradeGit(@PathVariable String slug) {
+        try {
+            upgrades.start(slug);
+            return "redirect:/?m=" + enc("upgrading " + slug + "'s git — it waits for running CI jobs to finish, takes a restore point, and restores it if anything fails");
+        } catch (RuntimeException e) {
+            return "redirect:/?m=" + enc(e.getMessage());
+        }
+    }
+
+    /** Same as {@link #upgradeGit}, for the progress panel: answers JSON instead of redirecting. */
+    @PostMapping("/teams/{slug}/git-upgrade/start")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> startGitUpgrade(@PathVariable String slug) {
+        try {
+            upgrades.start(slug);
+            return ResponseEntity.ok(Map.of("ok", true));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(409).body(Map.of("ok", false, "message", String.valueOf(e.getMessage())));
+        }
+    }
+
+    /** The latest upgrade's steps — the progress panel polls this. */
+    @GetMapping("/teams/{slug}/git-upgrade/progress")
+    @ResponseBody
+    public ResponseEntity<net.dublinux.ignition.upgrade.ForgejoUpgradeService.Progress> gitUpgradeProgress(@PathVariable String slug) {
+        return upgrades.progress(slug).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+    }
+
+    /** The panel's OK: the finished upgrade has been seen, so the console stops reopening it. */
+    @PostMapping("/teams/{slug}/git-upgrade/ack")
+    @ResponseBody
+    public Map<String, Object> ackGitUpgrade(@PathVariable String slug) {
+        upgrades.acknowledge(slug);
+        return Map.of("ok", true);
+    }
+
+    /** Cancel from the panel (JSON). */
+    @PostMapping("/teams/{slug}/git-upgrade/abort")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> cancelGitUpgradeJson(@PathVariable String slug) {
+        try {
+            upgrades.cancel(slug);
+            return ResponseEntity.ok(Map.of("ok", true));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(409).body(Map.of("ok", false, "message", String.valueOf(e.getMessage())));
+        }
+    }
+
+    /** Cancel an upgrade that is still waiting for the team's CI jobs to finish (nothing has been touched yet). */
+    @PostMapping("/teams/{slug}/git-upgrade/cancel")
+    public String cancelGitUpgrade(@PathVariable String slug) {
+        try {
+            upgrades.cancel(slug);
+            return "redirect:/?m=" + enc("cancelled " + slug + "'s git upgrade");
+        } catch (RuntimeException e) {
+            return "redirect:/?m=" + enc(e.getMessage());
+        }
+    }
+
+    /** Looks for newer Forgejo patches of every team's LTS line, in the background. */
+    @PostMapping("/upgrades/check")
+    public String checkForGitUpdates() {
+        upgrades.refreshUpdatesAsync();
+        return "redirect:/?m=" + enc("checking for Forgejo updates — refresh in a minute");
+    }
+
     @PostMapping("/teams/{slug}/destroy")
     public String destroyZone(@PathVariable String slug) {
+        if (upgrades.running(slug)) {
+            return "redirect:/?m=" + enc("can't destroy " + slug + " while its git is being upgraded");
+        }
         try {
             zones.destroy(slug, false);
             return "redirect:/?m=" + slug + "+destroyed";
@@ -161,6 +257,9 @@ public class PlatformConsoleController {
 
     @PostMapping("/teams/{slug}/move")
     public String moveZone(@PathVariable String slug, @RequestParam String node) {
+        if (upgrades.running(slug)) {
+            return "redirect:/?m=" + enc("can't move " + slug + " while its git is being upgraded");
+        }
         try {
             zones.prepareMove(slug, node.strip());
             provisioning.submit(slug, node.strip(), "", null);

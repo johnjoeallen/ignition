@@ -156,6 +156,8 @@ public class ProvisioningService {
             zone = new Zone(slug, node, base, zoneCpus, zoneMemGb, gitHost,
                     "https://" + gitHost + "/", "apps." + slug + "." + base);
             zone.setCreatedBy(creator);
+            zone.setForgejoImage(props.getForgejo().targetImage());   // a new team starts on the current LTS
+            zone.setRunnerImage(props.getForgejo().getRunnerImage());
             zone.setRepoDefaultPublic(!props.isPrivateRepos());   // platform default for a new team
         } else {
             zone.setNode(node);

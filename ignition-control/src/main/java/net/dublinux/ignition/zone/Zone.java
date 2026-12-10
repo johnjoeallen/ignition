@@ -44,6 +44,13 @@ public class Zone {
     @Column(nullable = false)
     private Visibility visibility = Visibility.PUBLIC;
 
+    /** The Forgejo / runner images this team runs — changed only by a successful upgrade. */
+    @Column(name = "forgejo_image", nullable = false)
+    private String forgejoImage = "codeberg.org/forgejo/forgejo:11";
+
+    @Column(name = "runner_image", nullable = false)
+    private String runnerImage = "code.forgejo.org/forgejo/runner:13";
+
     @Column(name = "git_public", nullable = false)
     private boolean gitPublic = false;
 
@@ -83,6 +90,10 @@ public class Zone {
     public String forgejoUrl() { return forgejoUrl; }
     public String appsBase() { return appsBase; }
     public Visibility visibility() { return visibility; }
+    public String forgejoImage() { return forgejoImage; }
+    public String runnerImage() { return runnerImage; }
+    public void setForgejoImage(String v) { this.forgejoImage = v; }
+    public void setRunnerImage(String v) { this.runnerImage = v; }
     /** Anonymous visitors may browse this team's Forgejo (its public repos only). */
     public boolean gitPublic() { return gitPublic; }
     /** A newly created repo starts public (true) or private (false). */

@@ -30,7 +30,7 @@ volumes:
 
 services:
   forgejo:
-    image: codeberg.org/forgejo/forgejo:11
+    image: ${FORGEJO_IMAGE}
     container_name: zone-${ZONE_SLUG}-forgejo
     restart: unless-stopped
     networks: [zone-${ZONE_SLUG}, traefik-public]
@@ -89,7 +89,7 @@ services:
         limits: { cpus: "${CPU_DIND}", memory: "${MEM_DIND}" }
 
   runner:
-    image: code.forgejo.org/forgejo/runner:13
+    image: ${RUNNER_IMAGE}
     container_name: zone-${ZONE_SLUG}-runner
     restart: unless-stopped
     networks: [zone-${ZONE_SLUG}]

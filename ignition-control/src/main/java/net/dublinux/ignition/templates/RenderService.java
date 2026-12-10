@@ -67,6 +67,8 @@ public class RenderService {
         boolean internal = nodes.findById(zone.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false);
         vars.put("GIT_ENTRYPOINT", internal ? "web" : "websecure");
         vars.put("GIT_TLS_LABELS", internal ? "" : gitTlsLabels(zone.slug(), zone.baseDomain()));
+        vars.put("FORGEJO_IMAGE", zone.forgejoImage());
+        vars.put("RUNNER_IMAGE", zone.runnerImage());
         vars.put("GIT_REQUIRE_SIGNIN", String.valueOf(!zone.gitPublic()));
         vars.put("GIT_PUSH_CREATE_PRIVATE", String.valueOf(!zone.repoDefaultPublic()));
         return write(props.zoneWorkDir(zone.slug()).resolve("docker-compose.yml"),

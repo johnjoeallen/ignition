@@ -71,6 +71,7 @@ public class IgnitionProperties {
     private final Sweep sweep = new Sweep();
     private final Quotas quotas = new Quotas();
     private final Services services = new Services();
+    private final Forgejo forgejo = new Forgejo();
 
     public static class Sweep {
         /** Default idle time before an app with no traffic is stopped (per-app override on the app). */
@@ -82,6 +83,34 @@ public class IgnitionProperties {
         public void setTtl(Duration ttl) { this.ttl = ttl; }
         public Duration getInterval() { return interval; }
         public void setInterval(Duration interval) { this.interval = interval; }
+    }
+
+    /** Which Forgejo / runner images teams run, and which Forgejo lines an upgrade may move to. */
+    public static class Forgejo {
+        /**
+         * The Forgejo <b>LTS</b> lines an upgrade may target, oldest first. The last entry is the target
+         * and what a new team starts on. A team can only ever be moved to an entry in this list, so a
+         * non-LTS tag is unreachable from the console. Add the next LTS here to offer it.
+         */
+        private java.util.List<String> ltsLines = new java.util.ArrayList<>(
+                java.util.List.of("codeberg.org/forgejo/forgejo:15.0"));
+        /** The runner image a new team starts on. */
+        private String runnerImage = "code.forgejo.org/forgejo/runner:13";
+        /** How long a successful upgrade's restore point is kept before it is deleted. */
+        private int restorePointDays = 7;
+        /** How long an upgrade waits for a team's running CI jobs to finish before giving up (nothing is changed). */
+        private Duration idleWait = Duration.ofMinutes(30);
+
+        public java.util.List<String> getLtsLines() { return ltsLines; }
+        public void setLtsLines(java.util.List<String> v) { this.ltsLines = v; }
+        public String getRunnerImage() { return runnerImage; }
+        public void setRunnerImage(String v) { this.runnerImage = v; }
+        public Duration getIdleWait() { return idleWait; }
+        public void setIdleWait(Duration v) { this.idleWait = v; }
+        public int getRestorePointDays() { return restorePointDays; }
+        public void setRestorePointDays(int v) { this.restorePointDays = v; }
+        /** The image a new team starts on, and an upgrade's target: the newest LTS line. */
+        public String targetImage() { return ltsLines.get(ltsLines.size() - 1); }
     }
 
     /** Per-zone resource limits used for node capacity accounting. */
@@ -160,6 +189,7 @@ public class IgnitionProperties {
     public void setRecreateZonesOnStart(boolean v) { this.recreateZonesOnStart = v; }
     public Sweep getSweep() { return sweep; }
     public Quotas getQuotas() { return quotas; }
+    public Forgejo getForgejo() { return forgejo; }
     public Services getServices() { return services; }
 
     public Path zoneWorkDir(String slug) { return workDir.resolve("zones").resolve(slug); }

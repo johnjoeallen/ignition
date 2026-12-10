@@ -145,6 +145,9 @@ public class ZoneService {
             }
         }
 
+        // the Forgejo upgrade restore point is a plain volume, not part of the compose project
+        docker.docker(dockerHost, List.of("volume", "rm", "-f", "zone-" + slug + "-forgejo-restore"));
+
         if (keepState) {
             log.info("zone {} torn down (state kept)", slug);
         } else {

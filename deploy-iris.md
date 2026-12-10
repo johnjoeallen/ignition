@@ -128,7 +128,7 @@ recovery was **destroy the zone, then provision again**.
 Pre-pull done before attempt 2:
 
 ```sh
-docker pull codeberg.org/forgejo/forgejo:11
+docker pull codeberg.org/forgejo/forgejo:15.0
 docker pull docker:27-dind
 docker pull code.forgejo.org/forgejo/runner:13
 ```

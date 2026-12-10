@@ -253,4 +253,18 @@ class RepoPageRenderTest {
         String html = engine().process("repo", baseContext());
         assertThat(html).contains("id=\"ignThemeName\"");
     }
+
+    @Test
+    void publicCodeIsASwitchLikeThePublicGitOneNotAButton() {
+        var ctx = baseContext();
+        ctx.setVariable("repoPublic", true);
+        ctx.setVariable("gitPublic", false);
+        String html = engine().process("repo", ctx);
+        assertThat(html).contains("name=\"makePublic\"").contains("form-switch").contains("Public code")
+                .doesNotContain("Make public").doesNotContain("Make private");
+        assertThat(html).contains("turn on").contains("Public git");   // repo public but the team's git isn't
+        // a member can see the state but not change it
+        ctx.setVariable("canManageApp", false);
+        assertThat(engine().process("repo", ctx)).containsPattern("name=\"makePublic\"[^>]*disabled");
+    }
 }

@@ -115,16 +115,16 @@
           </div>
         <form method="post" th:action="@{/teams/{slug}/repos/{repo}/visibility(slug=${zoneSlug},repo=${repoName})}"
               class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
-          <span class="text-body-secondary small">code</span>
-          <span class="badge" th:classappend="${repoPublic} ? 'text-bg-success' : 'text-bg-secondary'"
-                th:text="${repoPublic} ? 'public' : 'private'">private</span>
+          <label class="form-check form-switch mb-0" title="Anyone can read this app's code without signing in (once the team's git is public)">
+            <input class="form-check-input" type="checkbox" role="switch" name="makePublic" value="true"
+                   th:checked="${repoPublic}" th:disabled="${!canManageApp}"
+                   th:attr="onchange=${canManageApp} ? 'if (this.checked &amp;&amp; !confirm(&quot;Make this code public? Anyone who can reach this team\'s git can read it once Public git is on.&quot;)) { this.checked = false; return; } this.form.requestSubmit()' : null">
+            <span class="form-check-label small">Public code</span>
+          </label>
           <span class="small text-body-secondary" th:if="${repoPublic and !gitPublic}">
-            Public repo, but this team's git requires sign-in — turn on <b>Public git</b> on the team page to expose it.
+            This team's git requires sign-in — turn on <b>Public git</b> on the team page to expose it.
           </span>
-          <button th:if="${canManageApp}" class="btn btn-sm btn-outline-secondary ms-auto" name="makePublic"
-                  th:value="${!repoPublic}"
-                  th:attr="onclick=${!repoPublic} ? 'return confirm(&quot;Make this code public? Anyone who can reach this git (once public git is on) can read it.&quot;)' : null"
-                  th:text="${repoPublic} ? 'Make private' : 'Make public'">Make public</button>
+          <span class="small text-body-secondary" th:if="${!repoPublic}">Private: only team members can read it.</span>
         </form>
         <form method="post" th:action="@{/teams/{slug}/repos/{repo}/description(slug=${zoneSlug},repo=${repoName})}"
               class="row g-2 align-items-end mt-3 pt-3 border-top mx-0">

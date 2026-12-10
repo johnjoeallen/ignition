@@ -17,7 +17,8 @@ class RenderServiceTest {
                 Map.entry("CPU_DIND", "1.0"), Map.entry("MEM_DIND", "1g"),
                 Map.entry("CPU_RUNNER", "1.0"), Map.entry("MEM_RUNNER", "1g"),
                 Map.entry("GIT_ENTRYPOINT", entrypoint), Map.entry("GIT_TLS_LABELS", tlsLabels),
-                Map.entry("GIT_REQUIRE_SIGNIN", "true"), Map.entry("GIT_PUSH_CREATE_PRIVATE", "true")));
+                Map.entry("GIT_REQUIRE_SIGNIN", "true"), Map.entry("GIT_PUSH_CREATE_PRIVATE", "true"),
+                Map.entry("FORGEJO_IMAGE", "codeberg.org/forgejo/forgejo:15.0"), Map.entry("RUNNER_IMAGE", "code.forgejo.org/forgejo/runner:13")));
         @SuppressWarnings("unchecked")
         var root = (Map<String, Object>) new Yaml().load(out);
         @SuppressWarnings("unchecked")

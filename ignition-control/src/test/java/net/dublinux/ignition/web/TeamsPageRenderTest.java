@@ -1,0 +1,118 @@
+package net.dublinux.ignition.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+
+import net.dublinux.ignition.auth.ZoneMember;
+import net.dublinux.ignition.upgrade.ForgejoUpgrade;
+import net.dublinux.ignition.upgrade.ForgejoUpgradeService.Availability;
+import net.dublinux.ignition.zone.Zone;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
+import org.thymeleaf.context.WebContext;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.templatemode.TemplateMode;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+import org.thymeleaf.web.servlet.JakartaServletWebApplication;
+
+/** Renders {@code teams.html} as a platform admin: the Forgejo version cell and the Upgrade button. */
+class TeamsPageRenderTest {
+
+    private static String render(Zone zone, Availability a, ForgejoUpgrade last) {
+        return render(zone, a, last, "");
+    }
+
+    private static String render(Zone zone, Availability a, ForgejoUpgrade last, String open) {
+        var resolver = new ClassLoaderTemplateResolver();
+        resolver.setPrefix("templates/");
+        resolver.setSuffix(".html");
+        resolver.setTemplateMode(TemplateMode.HTML);
+        var engine = new SpringTemplateEngine();
+        engine.setTemplateResolver(resolver);
+
+        var servletContext = new MockServletContext();
+        var app = JakartaServletWebApplication.buildApplication(servletContext);
+        var ctx = new WebContext(app.buildExchange(new MockHttpServletRequest(servletContext), new MockHttpServletResponse()));
+        ctx.setVariable("param", Map.of());
+        ctx.setVariable("isPlatformAdmin", true);
+        ctx.setVariable("principal", "admin@example.com");
+        ctx.setVariable("buildVersion", "test");
+        ctx.setVariable("buildCommit", "");
+        ctx.setVariable("zones", List.of(zone));
+        ctx.setVariable("myRoles", Map.<String, ZoneMember.Role>of());
+        ctx.setVariable("provisioning", Map.of());
+        ctx.setVariable("nodeNames", List.of("node-1"));
+        ctx.setVariable("openUpgrade", open);
+        ctx.setVariable("upgradable", Map.of(zone.slug(), a));
+        ctx.setVariable("lastUpgrade", last == null ? Map.<String, ForgejoUpgrade>of() : Map.of(zone.slug(), last));
+        return engine.process("teams", ctx);
+    }
+
+    private static Zone zone(String image) {
+        var z = new Zone("qb", "node-1", "ignition.example", 3, 4, "git.qb.ignition.example",
+                "https://git.qb.ignition.example/", "apps.qb.ignition.example");
+        z.setForgejoImage(image);
+        return z;
+    }
+
+    @Test
+    void theUpgradeButtonIsEnabledOnlyWhenAnUpgradeIsAvailable() {
+        String on = render(zone("codeberg.org/forgejo/forgejo:11"),
+                new Availability(true, "upgrade 11 → 15.0", "x:11", "codeberg.org/forgejo/forgejo:15.0"), null);
+        assertThat(on).contains("Upgrade git").contains("upgrade 11 → 15.0").contains("data-git-version=\"qb\"");
+        assertThat(on).containsPattern("<button[^>]*title=\"upgrade 11[^\"]*\"[^>]*>Upgrade git");
+        assertThat(on).doesNotContainPattern("<button[^>]*disabled[^>]*>Upgrade git");
+        assertThat(on).contains("restores the previous version itself");   // the confirm text
+
+        String off = render(zone("codeberg.org/forgejo/forgejo:15.0"),
+                new Availability(false, "up to date (15.0)", "x", "y:15.0"), null);
+        assertThat(off).containsPattern("<button[^>]*disabled[^>]*>Upgrade git");
+        assertThat(off).contains("up to date (15.0)");
+    }
+
+    @Test
+    void theLastUpgradeResultIsShownWithItsMessage() {
+        var u = new ForgejoUpgrade("qb", "a:11", "a:15.0", "vol");
+        u.setState(ForgejoUpgrade.State.ROLLED_BACK, "upgrade failed: boom — restored 11");
+        String html = render(zone("a:11"), new Availability(true, "r", "a:11", "a:15.0"), u);
+        assertThat(html).contains("ROLLED_BACK").contains("upgrade failed: boom");
+    }
+
+    @Test
+    void aPatchUpdateSaysPatchAndAWaitingUpgradeOffersCancel() {
+        String patch = render(zone("codeberg.org/forgejo/forgejo:15.0"),
+                new Availability(true, "a newer patch of 15.0 is available", "x:15.0", "codeberg.org/forgejo/forgejo:15.0", true), null);
+        assertThat(patch).contains("newest Forgejo 15.0 patch").contains("a newer patch of 15.0 is available");
+        assertThat(patch).doesNotContain("/git-upgrade/cancel\"");   // the row has no cancel form unless one is waiting
+
+        var u = new ForgejoUpgrade("qb", "a:11", "a:15.0", "vol");
+        u.setState(ForgejoUpgrade.State.WAITING_FOR_JOBS, "waiting for 2 running CI job containers to finish");
+        String waiting = render(zone("a:11"), new Availability(false, "an upgrade is running", "a:11", "a:15.0"), u);
+        assertThat(waiting).contains("/teams/qb/git-upgrade/cancel\"").contains("Cancel upgrade");
+        assertThat(waiting).doesNotContain(">Upgrade git<");
+        assertThat(waiting).contains("waiting for 2 running CI job containers");
+    }
+
+    @Test
+    void thereIsAButtonToCheckForUpdates() {
+        String html = render(zone("a:15.0"), new Availability(false, "up to date", "a", "b"), null);
+        assertThat(html).contains("action=\"/upgrades/check\"").contains("Check for git updates");
+    }
+
+    @Test
+    void theProgressPanelIsOnThePageAndReopensForAnUnseenResult() {
+        var done = new ForgejoUpgrade("qb", "a:11", "a:15.0", "vol");
+        done.setState(ForgejoUpgrade.State.DONE, "upgraded 11 → 15.0");   // finished, but nobody pressed OK
+        String html = render(zone("a:15.0"), new Availability(false, "up to date", "a", "b"), done, "qb");
+        assertThat(html).contains("id=\"gitUpgradeModal\"").contains("data-open=\"qb\"").contains("id=\"ugOk\"")
+                .contains("/js/git-upgrade.js").contains("data-upgrade-form").contains("data-ug-open=\"qb\"");
+
+        done.setAcknowledged(true);
+        String seen = render(zone("a:15.0"), new Availability(false, "up to date", "a", "b"), done, "");
+        assertThat(seen).doesNotContain("data-ug-open=\"qb\"");   // nothing to look at any more
+    }
+}

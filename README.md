@@ -73,8 +73,11 @@ can do is entirely by role, not by which URL they hit.
   member management.
 
 **Forgejo, not Gitea:** community-governed (Codeberg e.V.), FOSS-first, no
-open-core drift. Server `codeberg.org/forgejo/forgejo:11` (LTS), runner
-`code.forgejo.org/forgejo/runner:13`.
+open-core drift. New teams start on the current **LTS** server
+(`codeberg.org/forgejo/forgejo:15.0`, set by `ignition.forgejo.lts-lines`) and runner
+`code.forgejo.org/forgejo/runner:13`. Each team's image is pinned in the database; a platform
+admin moves a team to the newest LTS with **Upgrade git** on the teams page (restore point
+first, automatic rollback on failure) — see [FORGEJO-UPGRADE-PLAN.md](FORGEJO-UPGRADE-PLAN.md).
 
 ## Prerequisites
 

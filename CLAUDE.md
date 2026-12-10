@@ -437,14 +437,21 @@ command's stdout.
    from `main` that moves `develop` to the next SNAPSHOT; **Deploy from
    develop** replaces Deploy from main. Persisted `release_run` state machine
    so a half-finished release can be resumed. Not started.
-11. **Forgejo upgrade (v11 is end of life) — plan only.** See
+11. **Forgejo upgrade (v11 is end of life) — built.** See
    [FORGEJO-UPGRADE-PLAN.md](FORGEJO-UPGRADE-PLAN.md): the Forgejo/runner image
-   becomes a per-team column (so a compose re-render never upgrades anyone),
-   only LTS lines (`ignition.forgejo.lts-lines`, today `15.0`) are allowed, and
-   a platform-admin **Upgrade** button on the teams page — enabled only when an
-   upgrade is available, never automatic — has Ignition take a restore point
-   (cold volume copy + `forgejo dump`), upgrade, verify, and restore itself if
-   anything fails. Not started.
+   is a per-team column (`zone.forgejo_image`, so a compose re-render never
+   upgrades anyone), only LTS lines (`ignition.forgejo.lts-lines`, today `15.0`)
+   are allowed, and a platform-admin **Upgrade git** button on the teams page —
+   enabled only when a newer LTS line is available, never automatic — has
+   Ignition take a restore point (cold copy of the data volume), upgrade,
+   verify, and restore itself if anything fails. Code:
+   `net.dublinux.ignition.upgrade`, migration V16. Left: a manual "restore the
+   last restore point" button, and holding back *new* CI jobs while an upgrade
+   waits (it waits for running ones; a queued job can still be cut off).
+   Patch updates within a line are offered too (background check + re-tag
+   rollback). Starting one opens a live progress panel
+   (`static/js/git-upgrade.js`, steps persisted in `forgejo_upgrade_step`) with
+   an OK that must be pressed once it finishes or fails.
 
 **Potential requirements (recorded, not scoped or decided).** A corporate
 deployment may need a single shared Forgejo or an external Git service

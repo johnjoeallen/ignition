@@ -7,6 +7,9 @@
       <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 page-title">
         <h1 class="h4 mb-0"><i class="bi bi-people"></i> <span th:text="${isPlatformAdmin} ? 'Teams' : 'Your teams'">Teams</span></h1>
         <div class="d-flex gap-2" th:if="${isPlatformAdmin}">
+          <form method="post" th:action="@{/upgrades/check}" class="d-inline">
+            <button class="btn btn-outline-secondary btn-sm" title="Look for a newer Forgejo patch for every team"><i class="bi bi-arrow-repeat"></i> Check for git updates</button>
+          </form>
           <a class="btn btn-outline-secondary btn-sm" href="/roster"><i class="bi bi-list-check"></i> Roster</a>
           <a class="btn btn-accent btn-sm" href="/teams/new"><i class="bi bi-plus-lg"></i> New team</a>
         </div>
@@ -38,9 +41,37 @@
                       th:classappend="${p.state().name() == 'FAILED'} ? 'text-bg-danger' : 'text-bg-secondary'"
                       th:text="${p.state() + ': ' + p.message()}">provisioning</span>
               </td>
-              <td><a th:href="${z.forgejoUrl + z.slug}" th:text="${z.forgejoUrl + z.slug}" class="small">git…</a></td>
+              <td>
+                <a th:href="${z.forgejoUrl + z.slug}" th:text="${z.forgejoUrl + z.slug}" class="small">git…</a>
+                <div th:if="${isPlatformAdmin}" class="small text-body-secondary">
+                  Forgejo <span th:attr="data-git-version=${z.slug}" th:text="${#strings.substringAfter(z.forgejoImage, ':')}">15.0</span>
+                  <th:block th:with="u=${lastUpgrade.get(z.slug)}">
+                    <span th:if="${u != null}">
+                      · <span th:text="${u.state}"
+                              th:classappend="${u.state.name() == 'DONE'} ? 'text-success' : (${u.state.active()} ? 'text-body-secondary' : 'text-danger')"
+                              th:title="${u.message}">DONE</span>
+                    </span>
+                  </th:block>
+                </div>
+              </td>
               <td class="text-end text-nowrap" th:if="${isPlatformAdmin}">
                 <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
+                <th:block th:with="a=${upgradable.get(z.slug)}, u=${lastUpgrade.get(z.slug)}">
+                  <button type="button" th:if="${u != null and (u.state.active() or !u.acknowledged)}"
+                          class="btn btn-sm btn-outline-secondary" th:attr="data-ug-open=${z.slug}">Progress</button>
+                  <form th:if="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
+                        th:action="@{'/teams/' + ${z.slug} + '/git-upgrade/cancel'}" class="d-inline">
+                    <button class="btn btn-sm btn-outline-warning" title="Stop waiting for the team's CI jobs; nothing has been changed">Cancel upgrade</button>
+                  </form>
+                  <form th:unless="${u != null and u.state.name() == 'WAITING_FOR_JOBS'}" method="post"
+                        th:action="@{'/teams/' + ${z.slug} + '/git-upgrade'}" class="d-inline" data-upgrade-form
+                        th:attr="data-confirm=${a.patch
+                            ? 'Update ' + z.slug + ' to the newest Forgejo ' + #strings.substringAfter(a.target, ':') + ' patch? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'
+                            : 'Upgrade ' + z.slug + ' to Forgejo ' + #strings.substringAfter(a.target, ':') + '? It waits for running CI jobs to finish, then git and CI are unavailable for a few minutes and everyone is signed out once. A restore point is taken first; if anything fails, Ignition restores the previous version itself.'}"
+                        onsubmit="return confirm(this.dataset.confirm)">
+                    <button class="btn btn-sm btn-outline-secondary" th:disabled="${!a.available}" th:title="${a.reason}">Upgrade git</button>
+                  </form>
+                </th:block>
                 <form method="post" th:action="@{'/teams/' + ${z.slug} + '/move'}" class="d-inline">
                   <select name="node" class="form-select form-select-sm d-inline-block w-auto">
                     <option th:each="n : ${nodeNames}" th:value="${n}" th:text="${n}"
@@ -64,6 +95,35 @@
           You're not on any team yet. Ask a team admin to add you, or a platform admin to make you one.
         </div>
       </div>
+      <div th:if="${isPlatformAdmin}" class="modal fade" id="gitUpgradeModal" data-bs-backdrop="static"
+           data-bs-keyboard="false" tabindex="-1" aria-labelledby="ugTitle" th:attr="data-open=${openUpgrade}">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title" id="ugTitle"><i class="bi bi-arrow-up-circle"></i> <span id="ugHeading">Upgrading git</span></h5>
+            </div>
+            <div class="modal-body">
+              <div id="ugSummary" class="small text-body-secondary mb-3"></div>
+              <ul class="list-group" id="ugSteps"></ul>
+              <div id="ugResult" class="alert mt-3 mb-0 d-none" role="status"></div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" id="ugCancel" class="btn btn-outline-warning d-none">Cancel upgrade</button>
+              <button type="button" id="ugOk" class="btn btn-accent" disabled>OK</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <script th:if="${isPlatformAdmin}" src="/js/git-upgrade.js"></script>
+      <script th:if="${isPlatformAdmin}">
+        // fill in each team's live Forgejo version (the cell shows the pinned tag until it answers)
+        document.querySelectorAll('[data-git-version]').forEach(function (el) {
+          fetch('/teams/' + el.dataset.gitVersion + '/git-version', {headers: {Accept: 'application/json'}})
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (j) { if (j && j.version) { el.textContent = j.version.split('+')[0]; } })
+            .catch(function () {});
+        });
+      </script>
     </main>
   </div>
 </body>
