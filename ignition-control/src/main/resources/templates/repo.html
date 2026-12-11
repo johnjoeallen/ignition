@@ -211,9 +211,10 @@
         <div class="card-body">
           <h2 class="ign-section-title mb-3">Deployments</h2>
           <div hidden th:attr="data-app-status-url=${statusUrl}"></div>
+          <div hidden th:attr="data-ci-url=@{/teams/{slug}/repos/{repo}/ci(slug=${zoneSlug},repo=${repoName})}"></div>
           <div class="table-card">
             <table class="table mb-0 align-middle">
-              <thead><tr><th>environment</th><th>version</th><th>status</th><th></th></tr></thead>
+              <thead><tr><th>environment</th><th>version</th><th>status</th><th>actions</th><th></th></tr></thead>
               <tbody>
                 <!-- release -->
                 <tr th:if="${releaseDeployed}">
@@ -232,6 +233,7 @@
                        th:classappend="${!releaseRunning} ? ' text-body-secondary'"
                        th:title="${releaseRunning} ? 'Open the release in a new tab' : 'Not answering right now — opening it will try to wake it if it was idle-stopped'"><i class="bi bi-box-arrow-up-right"></i> Launch</a>
                   </td>
+                  <td class="text-nowrap" data-ci-target="release"></td>
                   <td class="text-end text-nowrap">
                     <form method="post" th:action="@{/teams/{slug}/apps/stop(slug=${zoneSlug})}" class="d-inline"
                           th:classappend="${!releaseRunning} ? ' d-none'"
@@ -258,12 +260,13 @@
                 </tr>
                 <tr th:unless="${releaseDeployed}">
                   <td class="fw-semibold">Release</td>
-                  <td colspan="3" class="text-body-secondary">
+                  <td colspan="2" class="text-body-secondary">
                     not deployed
                     <span th:if="${versionPending != null}" class="badge text-bg-secondary ms-1"
                           th:text="|${versionPending} building…|">v1.2.4 building…</span>
                     <span th:if="${versionPending == null}">— cut a release above</span>
                   </td>
+                  <td class="text-nowrap" data-ci-target="release"></td>
                 </tr>
                 <!-- main (dev) -->
                 <tr th:if="${devUrl != null}">
@@ -277,6 +280,7 @@
                        th:classappend="${!devRunning} ? ' text-body-secondary'"
                        th:title="${devRunning} ? 'Open the dev deployment in a new tab' : 'Not answering right now — opening it will try to wake it if it was idle-stopped'"><i class="bi bi-box-arrow-up-right"></i> Launch</a>
                   </td>
+                  <td class="text-nowrap" data-ci-target="dev"></td>
                   <td class="text-end text-nowrap">
                     <form method="post" th:action="@{/teams/{slug}/repos/dev/stop(slug=${zoneSlug})}"
                           class="d-inline" th:classappend="${!devRunning} ? ' d-none'"
@@ -307,7 +311,8 @@
                 </tr>
                 <tr th:unless="${devUrl != null}">
                   <td class="fw-semibold">Main <span class="text-body-secondary fw-normal">(dev)</span></td>
-                  <td colspan="3" class="text-body-secondary">not deployed — use <b>Deploy from main</b> above</td>
+                  <td colspan="2" class="text-body-secondary">not deployed — use <b>Deploy from main</b> above</td>
+                  <td class="text-nowrap" data-ci-target="dev"></td>
                 </tr>
                 <!-- PR previews -->
                 <tr th:each="p : ${previews}">
@@ -321,6 +326,7 @@
                        th:classappend="${!p.running} ? ' text-body-secondary'"
                        title="Open this PR preview in a new tab"><i class="bi bi-box-arrow-up-right"></i> Launch</a>
                   </td>
+                  <td class="text-nowrap" th:attr="data-ci-target=${p.number != null} ? 'pr:' + ${p.number} : ''"></td>
                   <td class="text-end text-nowrap">
                     <form method="post" th:action="@{/teams/{slug}/apps/stop(slug=${zoneSlug})}" class="d-inline"
                           th:classappend="${!p.running} ? ' d-none'"
@@ -354,7 +360,7 @@
                 </tr>
                 <tr th:if="${previews == null or previews.isEmpty()}">
                   <td class="fw-semibold">PR previews</td>
-                  <td colspan="3" class="text-body-secondary">none — add the <code>deploy-preview</code> label to a
+                  <td colspan="4" class="text-body-secondary">none — add the <code>deploy-preview</code> label to a
                     pull request to get one; it's torn down when the PR closes.</td>
                 </tr>
               </tbody>

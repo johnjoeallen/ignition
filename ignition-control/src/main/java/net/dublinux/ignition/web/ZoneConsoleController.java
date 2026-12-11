@@ -186,6 +186,21 @@ public class ZoneConsoleController {
         return out;
     }
 
+    /**
+     * The repo page's "actions" column: builds queued or running right now. Polled, and answers only what is
+     * in flight — an empty list clears the column. If Forgejo can't be reached it answers 502 so the page
+     * keeps what it last showed instead of blanking.
+     */
+    @GetMapping("/teams/{slug}/repos/{repo}/ci")
+    @ResponseBody
+    public org.springframework.http.ResponseEntity<List<net.dublinux.ignition.zone.CiActivity.Action>> ciActivity(
+            @PathVariable String slug, @PathVariable String repo) {
+        List<net.dublinux.ignition.zone.CiActivity.Action> now = zones.ciActivity(slug, repo);
+        return now == null
+                ? org.springframework.http.ResponseEntity.status(502).build()
+                : org.springframework.http.ResponseEntity.ok(now);
+    }
+
     /** {@code vX.Y.Z} from an image ref like {@code git.x/slug/app:v1.2.3}, else null (e.g. a sha tag). */
     private static String imageVersion(String image) {
         int i = image == null ? -1 : image.lastIndexOf(':');

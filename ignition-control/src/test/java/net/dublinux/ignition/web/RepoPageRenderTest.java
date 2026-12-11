@@ -267,4 +267,25 @@ class RepoPageRenderTest {
         ctx.setVariable("canManageApp", false);
         assertThat(engine().process("repo", ctx)).containsPattern("name=\"makePublic\"[^>]*disabled");
     }
+
+    /** The Deployments table has an actions column: one empty, script-filled cell per row, and a URL to poll. */
+    @Test
+    void deploymentsHaveAnActionsColumnThatStartsEmpty() {
+        var ctx = baseContext();
+        ctx.setVariable("pending", new ReleaseService.Pending(true, "v1.1.0", Instant.now(), 0, List.of(), "patch"));
+        ctx.setVariable("previews", List.of(
+                Map.of("name", "cards-pr-3", "url", "https://cards-pr-3.apps.acme.ignition.example/",
+                        "number", "3", "running", true)));
+
+        String html = engine().process("repo", ctx);
+
+        assertThat(html).contains("<th>actions</th>");
+        assertThat(html).contains("data-ci-url=\"/teams/acme/repos/cards/ci\"");
+        // release, dev (deployed or not) and each preview have a cell, and nothing is written into them
+        assertThat(html).containsPattern("data-ci-target=\"release\"[^>]*></td>");
+        assertThat(html).containsPattern("data-ci-target=\"dev\"[^>]*></td>");
+        assertThat(html).containsPattern("data-ci-target=\"pr:3\"[^>]*></td>");
+        // the shell loads the script that fills them
+        assertThat(java.nio.file.Files.exists(java.nio.file.Path.of("src/main/resources/static/js/ci-actions.js"))).isTrue();
+    }
 }

@@ -1453,6 +1453,22 @@ public class ZoneService {
     }
 
     /**
+     * What this repo's CI is doing right now (queued or running builds), or null if Forgejo can't be
+     * asked — the caller must then leave the page as it was, not clear it. Forgejo 15 lists queued and
+     * running runs; 11 has only the tasks a runner has already picked up.
+     */
+    public List<CiActivity.Action> ciActivity(String slug, String repo) {
+        String base = "/repos/%s/%s/actions/".formatted(slug, repo);
+        ForgejoClient.Response runs = forgejo.get(slug, base + "runs?limit=30");
+        if (runs.ok() && runs.body() != null) return CiActivity.fromRuns(runs.body());
+        if (runs.status() == 404) {
+            ForgejoClient.Response tasks = forgejo.get(slug, base + "tasks?limit=30");
+            if (tasks.ok() && tasks.body() != null) return CiActivity.fromTasks(tasks.body());
+        }
+        return null;
+    }
+
+    /**
      * "Deploy from main" — dispatch the repo's {@code deploy.yml} workflow
      * against {@code main} with {@code channel=dev}, so CI builds the current
      * HEAD and {@code POST /deploy}s it to {@code <app>.dev.<slug>.<domain>}.
