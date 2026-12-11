@@ -221,9 +221,6 @@
                   <td class="fw-semibold">Release</td>
                   <td>
                     <span th:text="${versionShown}">v1.2.3</span>
-                    <span th:if="${versionPending != null}" class="badge text-bg-secondary ms-1"
-                          th:title="|${versionPending} is tagged but not deployed yet — CI is building it, or it failed|"
-                          th:text="|${versionPending} building…|">v1.2.4 building…</span>
                   </td>
                   <td class="text-nowrap">
                     <span class="ign-pill" th:classappend="${releaseRunning} ? ' ign-pill-ok' : ' ign-pill-off'"
@@ -262,9 +259,7 @@
                   <td class="fw-semibold">Release</td>
                   <td colspan="2" class="text-body-secondary">
                     not deployed
-                    <span th:if="${versionPending != null}" class="badge text-bg-secondary ms-1"
-                          th:text="|${versionPending} building…|">v1.2.4 building…</span>
-                    <span th:if="${versionPending == null}">— cut a release above</span>
+                    <span>— cut a release above</span>
                   </td>
                   <td class="text-nowrap" data-ci-target="release"></td>
                 </tr>

@@ -143,9 +143,6 @@
                      th:title="${a.running} ? 'Open the release in a new tab' : 'Not answering right now — opening it will try to wake it if it was idle-stopped'"><i class="bi bi-box-arrow-up-right"></i> Launch</a>
                 </span>
                 <span th:unless="${a.deployed}" class="text-body-secondary" th:text="${a.version}">no releases yet</span>
-                <span th:if="${a.pending != null}" class="badge text-bg-secondary ms-1"
-                      th:title="|${a.pending} is tagged but not deployed yet — CI is building it, or it failed|"
-                      th:text="|${a.pending} building…|">v1.2.4 building…</span>
               </td>
             </tr>
             <tr th:if="${apps.isEmpty()}"><td colspan="3" class="text-body-secondary text-center py-4">no apps yet — create one above</td></tr>
