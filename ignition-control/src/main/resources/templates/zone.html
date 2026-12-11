@@ -118,13 +118,13 @@
       <div class="table-card mb-4">
         <div hidden th:attr="data-app-status-url=@{/teams/{slug}/apps/status(slug=${zoneSlug})}"></div>
         <table class="table table-hover mb-0">
-          <thead><tr><th>app</th><th>description</th><th>version</th></tr></thead>
+          <thead><tr><th style="width:1%">app</th><th>description</th><th>version</th></tr></thead>
           <tbody>
             <tr th:each="a : ${apps}">
-              <td>
+              <td class="text-nowrap">
                 <a th:href="@{/teams/{slug}/repos/{repo}(slug=${zoneSlug},repo=${a.name})}" th:text="${a.displayName}">flora</a>
               </td>
-              <td class="text-body-secondary" style="overflow-wrap:anywhere;min-width:12rem"
+              <td class="text-body-secondary" style="overflow-wrap:anywhere;min-width:12rem;width:35%"
                   th:text="${#strings.isEmpty(a.description)} ? '—' : ${a.description}">a nice app</td>
               <td>
                 <span th:if="${a.deployed}" class="d-inline-flex align-items-center gap-2">
