@@ -124,7 +124,8 @@
               <td>
                 <a th:href="@{/teams/{slug}/repos/{repo}(slug=${zoneSlug},repo=${a.name})}" th:text="${a.displayName}">flora</a>
               </td>
-              <td class="text-body-secondary" th:text="${#strings.isEmpty(a.description)} ? '—' : ${a.description}">a nice app</td>
+              <td class="text-body-secondary" style="overflow-wrap:anywhere;min-width:12rem"
+                  th:text="${#strings.isEmpty(a.description)} ? '—' : ${a.description}">a nice app</td>
               <td>
                 <span th:if="${a.deployed}" class="d-inline-flex align-items-center gap-2">
                   <span class="ign-pill" th:classappend="${a.running} ? ' ign-pill-ok' : ' ign-pill-off d-none'"
@@ -137,7 +138,7 @@
                   </form>
                   <span th:text="${a.version}">v1.2.3</span>
                   <a th:href="${a.url}" target="_blank" rel="noopener"
-                   th:attr="data-app-launch='',data-app-name=${a.name}" class="small"
+                   th:attr="data-app-launch='',data-app-name=${a.name}" class="small text-nowrap"
                      th:classappend="${!a.running} ? ' text-body-secondary'"
                      th:title="${a.running} ? 'Open the release in a new tab' : 'Not answering right now — opening it will try to wake it if it was idle-stopped'"><i class="bi bi-box-arrow-up-right"></i> Launch</a>
                 </span>
