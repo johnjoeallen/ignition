@@ -29,15 +29,18 @@ Ignition is a working prototype (Apache-2.0, one Java service, Postgres, no Kube
 | Need | Today | Work |
 |---|---|---|
 | Join and new-team requests; admin-only app control | Admin adds people; any member can deploy and delete | Request and approval flows; admin check on app actions |
-| Open across teams | Teams walled off; admin adds members; one Forgejo per team | Org-wide project catalogue, self-service join, default read on other teams; shared Forgejo (below) |
-| Corporate SSO | Email and password only; no OIDC in the code, only a design | Build the OIDC edge against the corporate IdP |
+| Open across teams | Teams walled off; admin adds members; one Forgejo per team | Org-wide project catalogue, self-service join, default read on other teams; an org-level Forgejo (below) |
+| Corporate SSO | Email and password only; no OIDC in the code, only a design | Build the OIDC edge against the corporate IdP, per-org providers, and Forgejo as an OIDC client (see Single sign-on) |
 | Per-app visibility (`corp`/`public`/`private`) | Design only; only *repo* visibility exists, and app URLs are public | Build it, default to corp-only, add approval, vanity domains, revocation |
 | Isolation from corporate systems | Nodes designed with no inbound; edge and WireGuard wiring unfinished | Confirm with network security; no route to internal networks |
 | Standing platform | Built for events | Owners, expiry, renewal |
+| Business units with different identity, proxy and artifact settings | One flat platform; no tier above the team | Top-level orgs: global identity, per-org membership, one Forgejo and one ArtiFuse each (see Orgs) |
+| Share libraries, not only apps | Apps only, published as images | ArtiFuse per org as the Maven publish and proxy target; Forgejo packages for other formats (see Artifacts and libraries) |
+| Existing installations | Per-team Forgejo, global approval | Additive, optional migration (`ORGS-PLAN.md` section 10) |
 
 ## Access model
 
-1. **Sign in with corporate SSO.** That is the only account.
+1. **Sign in with corporate SSO.** That is the only account. Identity is global (one account per person); membership and admission are per org (see Orgs).
 2. **Browse** the catalogue of teams and running apps (read-only for everyone signed in).
 3. **Request to join a team**, or **ask for a new team**. A team admin approves joins; a platform admin approves new teams.
 4. **Team admins run their team's apps:** create apps, deploy, redeploy, release, configure, stop and delete, and manage members. Members can use and read; ordinary members can't change what runs.
@@ -46,24 +49,58 @@ Ignition is a working prototype (Apache-2.0, one Java service, Postgres, no Kube
 
 Today: the platform-admin flag already lives on the user record and an admin can grant or revoke it in the console (`UsersController.setAdmin`). The first admin is made through a one-time setup code printed in the log, with an email and password. With SSO the seed must become config-listed subject ids, and the flag must bind to the SSO identity. Self-signup", with email verification exists, and the roles (platform admin, team admin, member, viewer) are in place. There is no join-request or new-team-request flow; an admin adds people. Also, **the console does not enforce item 4**: any team member can create apps, release, redeploy and delete. Only member management and a few settings check for admin. This needs a real role check on those actions (the same gap `ENVIRONMENTS-DESIGN.md` records for production deploys).
 
-## Git model: one shared Forgejo, an org per team
+## Orgs: a tier above the team
 
-Today each team gets its own Forgejo at `git.<team>.<domain>`. For this concept a single shared instance with one org per team fits better:
+Today each team gets its own Forgejo at `git.<team>.<domain>`. The proposal adds a top-level **org** (a business unit, a customer, an event) and a per-org setting, `git_mode`:
 
-- **Openness comes free.** One login, org-wide browse and search, cross-team forks and PRs; org and repo visibility set who can read what. No per-team git visibility toggle.
-- **One SSO integration** instead of one per team, and one instance to upgrade and back up (today each team's upgrade takes its own restore point).
-- **A team becomes cheap.** Creating one is an org and a database row, not a container stack that must start and pass its health checks before the runner can register (today's two-phase provisioning). That removes both the per-team Forgejo cost and the slow, failure-prone provision step, so many more teams fit. Combined with pooled builds (see Capacity), a team costs almost nothing until it runs an app.
+- **`SHARED`:** one Forgejo for the whole org, an organisation per team inside it. A single corporate sandbox is one org in this mode.
+- **`PER_TEAM`:** today's model, kept as the default for existing installations.
+
+A team's build engine, runner and apps stay per team in both modes. Each org gets its own Forgejo, its own identity providers, and its own ArtiFuse (below), because orgs differ in identity provider, outbound proxy and credential mechanisms and Ignition should not carry that logic.
+
+**Identity and admission.** One global account per person. Each org keeps its own members and admins and decides how people get in: invite, request to join, auto-admit for a verified email domain, or a bulk roster for an event. An org admin sees only their own org. The team's admin can add existing org members to the team but cannot admit new people unless the org allows it.
+
+Why a Forgejo per org rather than one global instance:
+
+- **Openness comes free inside an org.** One login, org-wide browse and search, cross-team forks and PRs; a team's organisation can be `limited` (any signed-in member of the org).
+- **One SSO integration per org** instead of one per team, and a few instances to upgrade and back up instead of one per team. The existing upgrade flow (restore point, rollback, progress panel) applies per instance.
+- **A team becomes cheap in `SHARED` mode.** Creating one is a Forgejo organisation, a bot that owns only that organisation, and a runner token, not a container stack that must pass health checks first. Combined with pooled builds (see Capacity), a team costs almost nothing until it runs an app.
+- **Moving a team gets simpler:** git data does not live on the team's node.
+- **Blast radius is one org**, not every team, for the admin token Ignition holds.
 - **Part-built already.** Provisioning creates an org named after the team inside each Forgejo, and registry images are namespaced by owner.
+
+**Public git** (anonymous browsing) moves from the team to the org: it is that Forgejo's `REQUIRE_SIGNIN_VIEW`. A corporate org keeps it on, so only signed-in staff read anything. The per-repo public setting and the team's default for new repos stay as built, with the database as the truth and Forgejo healed to it.
 
 What has to change:
 
-- `ForgejoClient` reaches a per-team container by slug; it must target the one instance, with org-scoped tokens in place of per-team admin credentials.
-- The registry rule ("only images from `git.<team>.<domain>/…`") becomes a namespace rule on one host.
-- Runners: keep a runner and private build engine per team, registered at org scope (confirm Forgejo's org-level runners on the chosen version), so builds stay isolated.
-- `REQUIRE_SIGNIN_VIEW` is instance-wide and replaces the per-team public switch; set it on, so only signed-in staff read anything.
-- The upgrade flow goes from per-team to platform-wide, with a larger blast radius.
+- `ForgejoClient` finds the instance through the team's org, with org-scoped bot tokens in place of per-team admin credentials.
+- The registry rule ("only images from `git.<team>.<domain>/…`") becomes a namespace rule on the org's host.
+- Runners: a runner and private build engine per team, registered at org scope. **Not yet confirmed** for the chosen Forgejo version.
+- Webhook and migration allow-lists (currently `*`) must be restricted on a shared instance.
+- `git.<org>.<domain>` shares a namespace with team slugs, so org and team slugs must be unique across both.
 
-Costs: a shared failure and abuse surface, and a Forgejo bug or misconfigured org could cross teams. The deploy path (compose, `.env`, releases, previews) is unchanged, since it only needs the Forgejo API.
+Costs: inside an org the boundary between teams is Forgejo permissions, so a bug or a misconfigured organisation could cross teams. An org-owner bot must not see another team's repos or packages; that is a spike item, not yet tested. Existing teams stay as they are until an admin explicitly moves them.
+
+The full design, data model, sequence and migration are in `ORGS-PLAN.md`.
+
+## Single sign-on
+
+Design only; none of it is built. The sign-in flow is described in `ORGS-PLAN.md`; the points that matter here:
+
+- **One callback at the apex console for every provider** (Google and GitHub need exact redirect addresses, so no per-team or per-org host). Providers: generic OIDC (covers Okta, Auth0, Keycloak, GitLab), Google, GitHub, Microsoft Entra ID; SAML only through an optional broker. Each org can have its own providers and rules (for example, Entra only).
+- **Linking:** an external identity links to an account by verified email only; a new account has no access until an org admits it. Platform admins stay a flag on a specific identity, never derived from IdP claims.
+- **Forgejo is an OIDC client of Ignition**, not a header-forwarding target. Header login was tested on Forgejo 15: it works, but the trusted-proxy setting is not enforced for it, and the header with an existing site admin's name opened `/admin`. With `traefik-public` as one flat network, any app on a node could do it.
+- **Private apps and git hosts** use a gateway with short-lived, host-only cookies. The domain-wide session cookie in `AUTH-DESIGN.md` must not be built as written: apps run untrusted team code and would receive the visitor's console session.
+- **`git` and `docker` pushes** keep personal access tokens, with the bypass scoped to the git router only.
+
+## Artifacts and libraries
+
+The concept so far publishes apps as images. A corporate sandbox also needs to share **libraries**, and needs builds to reach the internet through an enterprise proxy with org-specific credentials.
+
+- **ArtiFuse per org** (a Maven-compatible proxy that fuses several upstream repositories, in `~/git/artifuse`) is each org's artifact edge. It owns outbound proxying, upstream credentials and credential mechanisms, and hosted storage. Ignition only deploys it, mints per-team tokens, assigns a namespace per team, and injects the mirror and publish URLs into CI.
+- **Maven** is published to and read from the org's ArtiFuse. A team's namespace is never looked up on Maven Central, which closes the dependency-confusion gap.
+- **Other ecosystems** use Forgejo's package registry for now. Tested on Forgejo 15: Maven publish, immutable releases, timestamped snapshots, and read access by org visibility (`limited` lets any signed-in user read) all work, and 21 package types exist. Forgejo has no proxy or group repository, which is ArtiFuse's role.
+- **ArtiFuse needs work first:** today it is read-only, has no sign-in, no upstream credentials, no outbound proxy configuration and a cache that is safe to delete. `ORGS-PLAN.md` lists the changes in order.
 
 ## Capacity
 
@@ -72,7 +109,7 @@ Every team is given a fixed CPU and memory allocation, and a standing sandbox wi
 The idle sweep stops apps, not the team's stack, so an idle team still holds its Forgejo, build engine and runner. Ways to claw capacity back, biggest first:
 
 1. **Pool the build capacity.** The build engine and runner are about three quarters of the base cost. Share a pool of ephemeral, per-job build sandboxes across teams (isolation then comes from one throwaway sandbox per job, not one per team).
-2. **One shared Forgejo** (above) removes a Forgejo per team and the slow provisioning step.
+2. **A shared Forgejo per org** (above) removes a Forgejo per team and the slow provisioning step.
 3. **Hibernate idle teams.** Stop the whole stack, not just apps, and wake it on the next visit or push. Apps already have a wake page.
 4. **Smaller defaults, with a request-more flow.** Start small; a team asks for more and a platform admin approves.
 5. **Add nodes.** The control plane should not also host teams. Keep it for control only and register separate nodes for workloads.
@@ -95,6 +132,10 @@ Admins still see per-node load and can pin a team or move it later.
 - Single control instance, no HA (acceptable for a sandbox if stated).
 - Dev and PR-preview hosts are public today; default them to corporate-only.
 - Delete wipes app data; `move` rebuilds a zone empty.
+- Inside a shared org, team separation is Forgejo permissions; an org-owner bot's reach is untested.
+- Forgejo header login is spoofable (tested on 15); SSO into Forgejo must use OIDC.
+- The designed domain-wide session cookie would be sent to team apps; use host-only gateway cookies.
+- ArtiFuse has no sign-in, publish path or durable storage yet; it cannot be a publish target until it does.
 
 ## Decisions up front
 
@@ -102,14 +143,17 @@ Admins still see per-node load and can pin a team or move it later.
 2. **Data rule.** No real customer or production data, enforced by policy (sandbox API proxies are only a proposal).
 3. Who approves external exposure, and on what criteria.
 4. Who runs the pilot hosts.
+5. **ArtiFuse ownership and support.** It is also a personal project, so the code-ownership question in item 1 applies to it too.
+6. How many orgs at launch: one for the whole company, or one per business unit.
 
 ## Path
 
 1. Agree ownership, data rule, hosting.
 2. Security walkthrough of the readiness list; produce a must-fix list.
-3. Build SSO edge, per-workload network isolation, project catalogue.
+3. Build the org tier (a default org first, then a `SHARED` org), the SSO edge, per-workload network isolation and the project catalogue; ArtiFuse per org in parallel.
 4. Pilot at one internal event: corporate-only, a few teams.
 5. Add external-exposure approval and vanity URLs.
 6. Open as a standing sandbox.
+7. Move existing installations into the new model only on request, per team (`ORGS-PLAN.md` section 10).
 
 **The ask:** a small pilot (one or two hosts, a few teams, corporate-only) and a security review.

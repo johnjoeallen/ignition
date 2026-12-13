@@ -463,6 +463,25 @@ command's stdout.
    (`static/js/git-upgrade.js`, steps persisted in `forgejo_upgrade_step`) with
    an OK that must be pressed once it finishes or fails.
 
+13. **Orgs, SSO and ArtiFuse — proposal only.** See [ORGS-PLAN.md](ORGS-PLAN.md): a top-level **org**
+   tenant (global identity, per-org membership and admission), one Forgejo per org with a
+   per-org `git_mode` (`PER_TEAM` = today, `SHARED` = a Forgejo organisation per team), SSO at the
+   apex with Forgejo as an OIDC client (header forwarding was tested and rejected), and a per-org
+   **ArtiFuse** as the artifact edge so proxy and credential handling stay out of Ignition. Not started.
+
+14. **Published routes — built (0.123.0).** A platform-admin **Routes** page publishes any `host:port` at
+   `<name>.proxy.<BASE_DOMAIN>` with no team behind it, using the edge's existing wildcard DNS and ACME. A route is a
+   `proxy_route` row (migration V17); `TraefikDynamicConfig.syncRoute` writes `_route-<name>.yml` from it and
+   `rebuild()` rewrites every file on startup, so the database stays the truth. One shared `*.proxy.<BASE_DOMAIN>`
+   certificate covers every route. Access is a CIDR allow-list (default), basic auth (bcrypt) or public — an allow-list
+   sees the proxy, not the visitor, when something in front hides client addresses (nginx), so pass the real IP
+   through or use basic auth. `TargetGuard` is the SSRF boundary: loopback, link-local (cloud metadata), bare container
+   names are always refused, `ignition.proxy.deny-cidrs` / `allow-cidrs` add more; a hostname target is checked when the
+   route is saved but resolved again by Traefik per request (rebinding not caught). Verified on a real Traefik 3.5 (routing,
+   allow-list 403, basic auth, https target, Host handling); the ACME order for the proxy wildcard is untested.
+   Left: custom hostnames outside `<BASE_DOMAIN>` (needs an HTTP-01 resolver), routes owned by an org (ORGS-PLAN.md),
+   the `corp` SSO access mode, targets reachable only through a node, non-HTTP routes.
+
 **Potential requirements (recorded, not scoped or decided).** A corporate
 deployment may need a single shared Forgejo or an external Git service
 (GitLab, GitHub, Bitbucket) instead of one Forgejo per zone, and a backup and
