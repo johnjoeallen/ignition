@@ -71,6 +71,7 @@ public class IgnitionProperties {
     private final Sweep sweep = new Sweep();
     private final Quotas quotas = new Quotas();
     private final Services services = new Services();
+    private final Proxy proxy = new Proxy();
     private final Forgejo forgejo = new Forgejo();
 
     public static class Sweep {
@@ -171,6 +172,22 @@ public class IgnitionProperties {
         public void setBlockedImages(List<String> v) { this.blockedImages = v; }
     }
 
+    /**
+     * Published routes ({@code <name>.proxy.<BASE_DOMAIN>} to any host:port). Loopback,
+     * link-local and bare container names are always refused; these are on top of that.
+     */
+    public static class Proxy {
+        /** Ranges a route may never point at — the WireGuard range, the control plane's own network. */
+        private List<String> denyCidrs = new ArrayList<>();
+        /** If set, targets must be inside one of these; empty = any address not denied. */
+        private List<String> allowCidrs = new ArrayList<>();
+
+        public List<String> getDenyCidrs() { return denyCidrs; }
+        public void setDenyCidrs(List<String> v) { this.denyCidrs = v; }
+        public List<String> getAllowCidrs() { return allowCidrs; }
+        public void setAllowCidrs(List<String> v) { this.allowCidrs = v; }
+    }
+
     public String getBaseDomain() { return baseDomain; }
     public void setBaseDomain(String baseDomain) { this.baseDomain = baseDomain; }
     public Path getWorkDir() { return workDir; }
@@ -191,6 +208,7 @@ public class IgnitionProperties {
     public Quotas getQuotas() { return quotas; }
     public Forgejo getForgejo() { return forgejo; }
     public Services getServices() { return services; }
+    public Proxy getProxy() { return proxy; }
 
     public Path zoneWorkDir(String slug) { return workDir.resolve("zones").resolve(slug); }
     public Path appWorkDir(String slug) { return zoneWorkDir(slug).resolve("apps"); }

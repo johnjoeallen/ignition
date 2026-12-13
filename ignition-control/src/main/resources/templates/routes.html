@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/head :: head('Ignition · routes')}"></head>
+<body>
+  <div th:replace="~{fragments/shell :: shell('routes', ~{::main})}">
+    <main>
+      <h1 class="h4 page-title"><i class="bi bi-signpost-split"></i> Routes</h1>
+      <p class="text-body-secondary small">Publish any <code>host:port</code> through the edge at
+        <code>&lt;name&gt;.proxy.<span th:text="${baseDomain}">ignition.example</span></code>,
+        with a certificate from the shared wildcard and no team behind it. The target must be reachable from the
+        controller; loopback, link-local and bare container names are refused.</p>
+      <div class="alert alert-info py-2 small" th:if="${param.m != null}" th:text="${#strings.replace(param.m[0],'+',' ')}">ok</div>
+
+      <form method="post" th:action="@{/routes}" class="card card-body mb-3">
+        <div class="row g-2 align-items-end">
+          <div class="col-md-3">
+            <label class="form-label small mb-1">name</label>
+            <input class="form-control form-control-sm" name="name" required pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" placeholder="grafana">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small mb-1">target</label>
+            <input class="form-control form-control-sm" name="target" required placeholder="https://10.0.4.7:3000">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small mb-1">who can reach it</label>
+            <select class="form-select form-select-sm" name="access" id="routeAccess">
+              <option value="IP_ALLOWLIST">only these addresses</option>
+              <option value="BASIC">basic auth</option>
+              <option value="PUBLIC">anyone (public)</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small mb-1">description</label>
+            <input class="form-control form-control-sm" name="description" maxlength="120">
+          </div>
+        </div>
+        <div class="row g-2 mt-1">
+          <div class="col-md-5">
+            <input class="form-control form-control-sm" name="allowCidrs" placeholder="allowed CIDRs, e.g. 10.0.0.0/8, 203.0.113.7/32">
+          </div>
+          <div class="col-md-2"><input class="form-control form-control-sm" name="basicUser" placeholder="basic user" autocomplete="off"></div>
+          <div class="col-md-2"><input class="form-control form-control-sm" name="basicPassword" type="password" placeholder="basic password" autocomplete="new-password"></div>
+          <div class="col-md-3 d-flex align-items-center gap-3 small">
+            <label><input type="checkbox" name="passHostHeader" value="true"> pass Host</label>
+            <label><input type="checkbox" name="insecureTls" value="true"> skip target TLS check</label>
+          </div>
+        </div>
+        <div class="mt-2"><button class="btn btn-accent btn-sm"><i class="bi bi-plus-lg"></i> Publish</button>
+          <span class="text-body-secondary small ms-2">Behind a proxy that hides visitors' addresses, an address allow-list sees the proxy instead.</span></div>
+      </form>
+
+      <div class="table-card">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>address</th><th>target</th><th>access</th><th></th></tr></thead>
+          <tbody>
+            <tr th:each="r : ${routes}">
+              <td>
+                <a th:href="${'https://' + hostOf.apply(r.name)}" th:text="${hostOf.apply(r.name)}" target="_blank" rel="noopener">x.proxy</a>
+                <div class="small text-body-secondary" th:if="${r.description != null}" th:text="${r.description}"></div>
+              </td>
+              <td>
+                <code th:text="${r.targetUrl}">https://10.0.0.5:3000</code>
+                <span class="badge" th:classappend="${reachable[r.name]} ? 'text-bg-success' : 'text-bg-danger'"
+                      th:text="${reachable[r.name]} ? 'reachable' : 'unreachable'">reachable</span>
+              </td>
+              <td class="small">
+                <span th:switch="${r.access.name()}">
+                  <span th:case="'PUBLIC'" class="badge text-bg-warning">public</span>
+                  <span th:case="'BASIC'">basic auth (<span th:text="${r.basicUser}"></span>)</span>
+                  <span th:case="*" th:text="${r.allowCidrs}">10.0.0.0/8</span>
+                </span>
+              </td>
+              <td class="text-end">
+                <form method="post" th:action="@{'/routes/' + ${r.name} + '/delete'}" class="d-inline"
+                      onsubmit="return confirm('Remove this route? The address stops working immediately.');">
+                  <button class="btn btn-sm btn-outline-danger">Remove</button>
+                </form>
+              </td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(routes)}"><td colspan="4" class="text-body-secondary">No routes yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
