@@ -60,8 +60,9 @@
               </td>
               <td>
                 <code th:text="${r.targetUrl}">https://10.0.0.5:3000</code>
-                <span class="badge" th:classappend="${reachable[r.name]} ? 'text-bg-success' : 'text-bg-danger'"
-                      th:text="${reachable[r.name]} ? 'reachable' : 'unreachable'">reachable</span>
+                <span class="badge" th:classappend="${checks[r.name].reachable} ? 'text-bg-success' : 'text-bg-danger'"
+                      th:text="${checks[r.name].reachable} ? 'reachable' : 'unreachable'">reachable</span>
+                <div class="small text-body-secondary" th:text="${checks[r.name].detail}">detail</div>
               </td>
               <td class="small">
                 <span th:switch="${r.access.name()}">
@@ -70,7 +71,8 @@
                   <span th:case="*" th:text="${r.allowCidrs}">10.0.0.0/8</span>
                 </span>
               </td>
-              <td class="text-end">
+              <td class="text-end text-nowrap">
+                <a class="btn btn-sm btn-outline-secondary" th:href="@{'/routes/' + ${r.name} + '/logs'}"><i class="bi bi-card-text"></i> Logs</a>
                 <form method="post" th:action="@{'/routes/' + ${r.name} + '/delete'}" class="d-inline"
                       onsubmit="return confirm('Remove this route? The address stops working immediately.');">
                   <button class="btn btn-sm btn-outline-danger">Remove</button>

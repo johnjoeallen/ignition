@@ -31,9 +31,23 @@ public class ProxyRoutesController {
         var all = routes.list();
         model.addAttribute("routes", all);
         model.addAttribute("baseDomain", routes.baseDomain());
-        model.addAttribute("reachable", routes.reachable(all));
+        model.addAttribute("checks", routes.check(all));
         model.addAttribute("hostOf", (java.util.function.Function<String, String>) routes::publicHost);
         return "routes";
+    }
+
+    @GetMapping("/routes/{name}/logs")
+    public String logs(@PathVariable String name, Model model) {
+        var r = routes.find(name);
+        if (r.isEmpty()) {
+            return redirect("no such route: " + name);
+        }
+        model.addAttribute("route", r.get());
+        model.addAttribute("host", routes.publicHost(name));
+        model.addAttribute("check", routes.check(java.util.List.of(r.get())).get(name));
+        model.addAttribute("events", routes.events(name));
+        model.addAttribute("edge", routes.edgeLog(name));
+        return "route-logs";
     }
 
     @PostMapping("/routes")

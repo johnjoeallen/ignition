@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/head :: head('Ignition · route logs')}"></head>
+<body>
+  <div th:replace="~{fragments/shell :: shell('routes', ~{::main})}">
+    <main>
+      <h1 class="h4 page-title"><i class="bi bi-card-text"></i> <span th:text="${host}">x.proxy.example</span></h1>
+      <p class="small"><a href="/routes">&larr; Routes</a>
+        &nbsp;·&nbsp; target <code th:text="${route.targetUrl}">https://10.0.0.5:3000</code></p>
+
+      <h2 class="h6 mt-3">Right now, from the controller</h2>
+      <div class="alert py-2 small" th:classappend="${check.reachable} ? 'alert-success' : 'alert-danger'" th:text="${check.detail}">detail</div>
+
+      <h2 class="h6 mt-3">The edge Traefik (last 5000 lines, this route only)</h2>
+      <p class="text-body-secondary small">An access-log line ends with the status and how long the request took —
+        <code>504</code> after <code>~30000ms</code> is the edge giving up connecting to the target. A line with
+        <code>dial tcp … i/o timeout</code> says the same in words. No lines at all means requests are not reaching it.</p>
+      <pre class="small border rounded p-2 bg-body-tertiary" style="max-height:22rem;overflow:auto;white-space:pre-wrap"
+           th:text="${#strings.arrayJoin(edge.toArray(), '&#10;')}">edge log</pre>
+
+      <h2 class="h6 mt-3">What Ignition saw (since it started, newest first)</h2>
+      <pre class="small border rounded p-2 bg-body-tertiary" style="max-height:14rem;overflow:auto;white-space:pre-wrap"
+           th:text="${#lists.isEmpty(events) ? 'nothing yet — the control plane checks every route once a minute' : #strings.arrayJoin(events.toArray(), '&#10;')}">events</pre>
+    </main>
+  </div>
+</body>
+</html>
