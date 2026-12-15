@@ -1,0 +1,13 @@
+{
+  "suppressions": [
+    {
+      "fingerprint": "bafb602f0e84d6dc5c9b6f00be76f0ee",
+      "status": "false_positive",
+      "justification": "Test fixture: a fabricated password and PAT in a test that asserts they are masked in the rendered page. Not a real credential.",
+      "author": "John Allen",
+      "created": "2026-12-15",
+      "expires": null,
+      "scope": "ignition-control/src/test/java/net/dublinux/ignition/web/RepoPageRenderTest.java"
+    }
+  ]
+}
