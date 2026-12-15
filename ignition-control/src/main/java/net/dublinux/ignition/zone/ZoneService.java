@@ -466,7 +466,7 @@ public class ZoneService {
         return zones.find(slug).map(Zone::gitPublic).orElse(false) ? "public" : "private";
     }
 
-    private int ensureOrg(String slug) {
+    public int ensureOrg(String slug) {
         String visibility = orgVisibility(slug);
         var created = forgejo.post(slug, "/orgs", Map.of("username", slug, "visibility", visibility));
         if (!created.ok()) {

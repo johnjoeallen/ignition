@@ -126,6 +126,51 @@
           </span>
           <span class="small text-body-secondary" th:if="${!repoPublic}">Private: only team members can read it.</span>
         </form>
+        <div class="mt-3 pt-3 border-top" th:if="${mirror != null and mirrorTeam != null and mirrorTeam.featureOn and mirrorTeam.allowed}">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <i class="bi bi-github"></i> <b class="small">GitHub mirror</b>
+            <span class="badge" th:if="${mirror.enabled}"
+                  th:classappend="${mirror.state.problem} ? 'text-bg-danger' : (${mirror.state.name() == 'OK'} ? 'text-bg-success' : 'text-bg-secondary')"
+                  th:text="${mirror.state.label}">up to date</span>
+            <span class="small text-body-secondary" th:if="${mirror.enabled and mirror.target != null}" th:text="|→ github.com/${mirror.target}|"></span>
+            <span class="small text-body-secondary" th:if="${mirror.lastPush != null}" th:text="|last push ${#temporals.format(mirror.lastPush.atZone(T(java.time.ZoneOffset).UTC), 'd MMM HH:mm')} UTC|"></span>
+          </div>
+          <div class="alert alert-danger py-2 small mb-2" th:if="${mirror.enabled and mirror.state.problem}" th:switch="${mirror.state.name()}">
+            <b th:case="'CREDENTIALS_INVALID'">GitHub rejected the token — it is invalid, revoked or has expired.</b>
+            <b th:case="'TOKEN_EXPIRED'">The GitHub token's expiry date has passed.</b>
+            <b th:case="'NO_WRITE_ACCESS'">The token is valid but can't write to this GitHub repo.</b>
+            <b th:case="'TARGET_MISSING'">GitHub says that repo doesn't exist, or the token can't see it.</b>
+            <b th:case="*">The last push to GitHub failed.</b>
+            <span th:if="${mirror.state.tokenProblem()}"> Paste a fresh token on the <a th:href="@{/teams/{s}(s=${zoneSlug})}">team page</a>
+              (fine-grained, Contents: read and write on this repo); the mirror is re-created with it.</span>
+            <span th:if="${mirror.state.name() == 'TARGET_MISSING'}"> Create the GitHub repo first and check the owner/name.</span>
+            <div class="font-monospace mt-1 text-break" th:if="${mirror.error != null}" th:text="${mirror.error}"></div>
+          </div>
+          <div class="small text-body-secondary mb-2" th:if="${mirror.enabled and mirror.state.name() == 'BLOCKED'}">
+            Waiting for the team's GitHub token (team page).
+          </div>
+          <form method="post" th:action="@{/teams/{slug}/repos/{repo}/mirror(slug=${zoneSlug},repo=${repoName})}"
+                class="d-flex flex-wrap align-items-center gap-2" th:if="${canManageApp}">
+            <label class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" name="enabled" value="true" th:checked="${mirror.enabled}">
+              <span class="form-check-label small">Push to GitHub</span>
+            </label>
+            <input class="form-control form-control-sm w-auto" name="target" placeholder="owner/repo" th:value="${mirror.target}">
+            <label class="form-check mb-0 small" title="The code is copied to that GitHub repo; make sure its visibility is what you want">
+              <input class="form-check-input" type="checkbox" name="confirmPrivate" value="true" th:checked="${mirror.enabled}">
+              <span class="form-check-label">I've checked that repo's visibility</span>
+            </label>
+            <button class="btn btn-sm btn-outline-secondary">Save</button>
+          </form>
+          <form method="post" class="d-inline" th:if="${canManageApp and mirror.enabled}"
+                th:action="@{/teams/{slug}/repos/{repo}/mirror/sync(slug=${zoneSlug},repo=${repoName})}">
+            <button class="btn btn-sm btn-link px-0">Push now</button>
+          </form>
+          <form method="post" class="d-inline ms-2" th:if="${canManageApp and mirror.enabled}"
+                th:action="@{/teams/{slug}/repos/{repo}/mirror/recreate(slug=${zoneSlug},repo=${repoName})}">
+            <button class="btn btn-sm btn-link px-0">Re-create mirror</button>
+          </form>
+        </div>
         <form method="post" th:action="@{/teams/{slug}/repos/{repo}/description(slug=${zoneSlug},repo=${repoName})}"
               class="row g-2 align-items-end mt-3 pt-3 border-top mx-0">
           <div class="col-auto flex-grow-1">

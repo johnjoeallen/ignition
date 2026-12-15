@@ -48,7 +48,7 @@ public class SecurityConfig {
                         // PLATFORM_ADMIN catch-all below untouched.
                         .requestMatchers("/teams/{slug}").access(zoneAuthz)
                         .requestMatchers("/teams/{slug}/members/**", "/teams/{slug}/apps/**",
-                                "/teams/{slug}/repos/**", "/teams/{slug}/runner/**").access(zoneAuthz)
+                                "/teams/{slug}/repos/**", "/teams/{slug}/runner/**", "/teams/{slug}/mirror/**").access(zoneAuthz)
                         .requestMatchers("/roster/**", "/sweep").hasAuthority("PLATFORM_ADMIN")
                         .anyRequest().hasAuthority("PLATFORM_ADMIN"))
                 .formLogin(form -> form

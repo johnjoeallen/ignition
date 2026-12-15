@@ -34,6 +34,25 @@ public class AppConfig {
     @Column(name = "repo_public")
     private Boolean repoPublic;
 
+    /** GitHub push mirror for this repo — see {@code MirrorService}. Target is {@code owner/repo}. */
+    @Column(name = "mirror_enabled", nullable = false)
+    private boolean mirrorEnabled;
+
+    @Column(name = "mirror_target")
+    private String mirrorTarget;
+
+    @Column(name = "mirror_state")
+    private String mirrorState;
+
+    @Column(name = "mirror_error")
+    private String mirrorError;
+
+    @Column(name = "mirror_checked_at")
+    private java.time.Instant mirrorCheckedAt;
+
+    @Column(name = "mirror_last_push")
+    private java.time.Instant mirrorLastPush;
+
     protected AppConfig() {
     }
 
@@ -51,4 +70,18 @@ public class AppConfig {
     public void setRepoPublic(Boolean v) { this.repoPublic = v; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public void setIdleTtlMinutes(Integer minutes) { this.idleTtlMinutes = minutes; }
+
+    public boolean mirrorEnabled() { return mirrorEnabled; }
+    public String mirrorTarget() { return mirrorTarget; }
+    public String mirrorState() { return mirrorState; }
+    public String mirrorError() { return mirrorError; }
+    public java.time.Instant mirrorCheckedAt() { return mirrorCheckedAt; }
+    public java.time.Instant mirrorLastPush() { return mirrorLastPush; }
+    public void setMirror(boolean enabled, String target) { this.mirrorEnabled = enabled; this.mirrorTarget = target; }
+    public void setMirrorStatus(String state, String error, java.time.Instant lastPush) {
+        this.mirrorState = state;
+        this.mirrorError = error;
+        this.mirrorLastPush = lastPush;
+        this.mirrorCheckedAt = java.time.Instant.now();
+    }
 }

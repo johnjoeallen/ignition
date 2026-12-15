@@ -1,7 +1,7 @@
 -- A "route" publishes any host:port through the edge as <name>.proxy.<BASE_DOMAIN>,
 -- with no team behind it. The database is the truth; the Traefik file is regenerated
 -- from these rows on startup (and whenever one changes), like the zone routes.
--- (The move-team-between-nodes branch takes V18 — it releases after this.)
+-- (The move-team-between-nodes branch will take the next free number when it lands.)
 create table proxy_route (
     name             text primary key,
     scheme           text    not null check (scheme in ('http', 'https')),

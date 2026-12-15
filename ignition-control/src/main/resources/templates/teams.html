@@ -111,6 +111,12 @@
                       <button class="btn btn-sm btn-outline-secondary" th:disabled="${!a.available}" th:title="${a.reason}">Upgrade git</button>
                     </form>
                   </th:block>
+                  <form th:if="${mirrorFeatureOn}" method="post" th:action="@{'/teams/' + ${z.slug} + '/mirror-allowed'}" class="d-inline">
+                    <input type="hidden" name="allowed" th:value="${!z.mirrorAllowed}">
+                    <button class="btn btn-sm" th:classappend="${z.mirrorAllowed} ? 'btn-outline-success' : 'btn-outline-secondary'"
+                            th:title="${z.mirrorAllowed} ? 'This team may push its code to GitHub. Click to stop it (settings are kept).' : 'Allow this team to push its code to GitHub'"
+                            th:text="${z.mirrorAllowed} ? 'GitHub: allowed' : 'GitHub: off'">GitHub</button>
+                  </form>
                   <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
                   <button type="button" class="btn btn-sm btn-outline-secondary" data-move-open
                           th:attr="data-move-team=${z.slug}, data-move-from=${z.node}"

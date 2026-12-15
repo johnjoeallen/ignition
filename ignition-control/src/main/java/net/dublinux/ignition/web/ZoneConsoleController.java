@@ -52,10 +52,13 @@ public class ZoneConsoleController {
     private final ZoneAccessService access;
     private final CurrentUser currentUser;
     private final MailService mail;
+    private final net.dublinux.ignition.mirror.MirrorService mirror;
 
     public ZoneConsoleController(ZoneService zones, AppService apps, AppConfigRepository appConfigs,
                                  AppSecretService appSecrets, ZoneAccessService access,
-                                 CurrentUser currentUser, MailService mail) {
+                                 CurrentUser currentUser, MailService mail,
+                                 net.dublinux.ignition.mirror.MirrorService mirror) {
+        this.mirror = mirror;
         this.zones = zones;
         this.apps = apps;
         this.appConfigs = appConfigs;
@@ -169,6 +172,11 @@ public class ZoneConsoleController {
         model.addAttribute("gitUsernames", gitUsernames);
         model.addAttribute("canManageMembers", currentUser.isZoneAdmin(slug));
         model.addAttribute("currentUserId", currentUserId);
+        if (mirror.featureOn()) {
+            mirror.refresh(slug);
+            model.addAttribute("mirrorTeam", mirror.team(slug));
+            model.addAttribute("mirrorProblems", mirror.problems(slug));
+        }
         return "zone";
     }
 
@@ -532,6 +540,11 @@ public class ZoneConsoleController {
                         "running", previewLive.getOrDefault(p.name(), p.running())))
                 .toList());
         model.addAttribute("currentUserId", currentUserId);
+        if (mirror.featureOn()) {
+            mirror.refresh(slug);
+            model.addAttribute("mirrorTeam", mirror.team(slug));
+            model.addAttribute("mirror", mirror.repo(slug, repo));
+        }
         return "repo";
     }
 

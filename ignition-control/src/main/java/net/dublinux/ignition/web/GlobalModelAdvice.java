@@ -48,6 +48,11 @@ public class GlobalModelAdvice {
                 .orElse("");
     }
 
+    @ModelAttribute("mirrorFeatureOn")
+    public boolean mirrorFeatureOn() {
+        return props.getMirror().isEnabled();
+    }
+
     @ModelAttribute("baseDomain")
     public String baseDomain() {
         return props.getBaseDomain();

@@ -73,6 +73,39 @@ public class IgnitionProperties {
     private final Services services = new Services();
     private final Proxy proxy = new Proxy();
     private final Forgejo forgejo = new Forgejo();
+    private final Mirror mirror = new Mirror();
+
+    /** GitHub push mirror (GITHUB-MIRROR-DESIGN.md). Off until the platform admin turns the feature on. */
+    public static class Mirror {
+        private boolean enabled = false;
+        /** The git host mirrors push to. github.com only for now. */
+        private String host = "github.com";
+        /** {@code https} for GitHub; a test or internal git server may differ. */
+        private String scheme = "https";
+        /** Username paired with the token for clone and push; GitHub accepts any non-empty one. */
+        private String cloneUser = "x-access-token";
+        /** GitHub's API, asked about a token when a push fails; blank = don't ask (a non-GitHub host). */
+        private String apiUrl = "https://api.github.com";
+        /** Forgejo's fallback push interval; pushes also happen on every commit. */
+        private String interval = "8h0m0s";
+        /** Warn this many days before the token's recorded expiry. */
+        private int expiryWarnDays = 14;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean v) { this.enabled = v; }
+        public String getScheme() { return scheme; }
+        public void setScheme(String v) { this.scheme = v; }
+        public String getApiUrl() { return apiUrl; }
+        public void setApiUrl(String v) { this.apiUrl = v; }
+        public String getCloneUser() { return cloneUser; }
+        public void setCloneUser(String v) { this.cloneUser = v; }
+        public String getHost() { return host; }
+        public void setHost(String v) { this.host = v; }
+        public String getInterval() { return interval; }
+        public void setInterval(String v) { this.interval = v; }
+        public int getExpiryWarnDays() { return expiryWarnDays; }
+        public void setExpiryWarnDays(int v) { this.expiryWarnDays = v; }
+    }
 
     public static class Sweep {
         /** Default idle time before an app with no traffic is stopped (per-app override on the app). */
@@ -207,6 +240,7 @@ public class IgnitionProperties {
     public Sweep getSweep() { return sweep; }
     public Quotas getQuotas() { return quotas; }
     public Forgejo getForgejo() { return forgejo; }
+    public Mirror getMirror() { return mirror; }
     public Services getServices() { return services; }
     public Proxy getProxy() { return proxy; }
 

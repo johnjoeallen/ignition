@@ -57,6 +57,22 @@ public class Zone {
     @Column(name = "repo_default_public", nullable = false)
     private boolean repoDefaultPublic = false;
 
+    /** GitHub push mirror — see GITHUB-MIRROR-DESIGN.md. {@code mirrorAllowed} is the platform admin's switch. */
+    @Column(name = "mirror_allowed", nullable = false)
+    private boolean mirrorAllowed = false;
+
+    @Column(name = "mirror_all", nullable = false)
+    private boolean mirrorAll = false;
+
+    @Column(name = "mirror_github_owner")
+    private String mirrorGithubOwner;
+
+    @Column(name = "mirror_token_set_at")
+    private Instant mirrorTokenSetAt;
+
+    @Column(name = "mirror_token_expires")
+    private java.time.LocalDate mirrorTokenExpires;
+
     @Column(name = "last_activity", nullable = false)
     private Instant lastActivity = Instant.now();
 
@@ -100,6 +116,18 @@ public class Zone {
     public boolean repoDefaultPublic() { return repoDefaultPublic; }
     public void setGitPublic(boolean v) { this.gitPublic = v; }
     public void setRepoDefaultPublic(boolean v) { this.repoDefaultPublic = v; }
+    public boolean mirrorAllowed() { return mirrorAllowed; }
+    public boolean mirrorAll() { return mirrorAll; }
+    public String mirrorGithubOwner() { return mirrorGithubOwner; }
+    public Instant mirrorTokenSetAt() { return mirrorTokenSetAt; }
+    public java.time.LocalDate mirrorTokenExpires() { return mirrorTokenExpires; }
+    public void setMirrorAllowed(boolean v) { this.mirrorAllowed = v; }
+    public void setMirrorAll(boolean v) { this.mirrorAll = v; }
+    public void setMirrorGithubOwner(String v) { this.mirrorGithubOwner = v; }
+    public void setMirrorToken(Instant setAt, java.time.LocalDate expires) {
+        this.mirrorTokenSetAt = setAt;
+        this.mirrorTokenExpires = expires;
+    }
     public Instant lastActivity() { return lastActivity; }
 
     public java.util.UUID createdBy() { return createdBy; }

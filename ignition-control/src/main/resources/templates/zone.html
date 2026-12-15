@@ -88,6 +88,83 @@
         </div>
       </div>
 
+
+      <!-- GitHub mirror (GITHUB-MIRROR-DESIGN.md) -->
+      <div class="alert alert-danger" th:if="${mirrorTeam != null and mirrorTeam.tokenState.name() == 'TOKEN_EXPIRED'}">
+        <i class="bi bi-exclamation-triangle"></i>
+        <b>GitHub token expired.</b> <span th:text="${mirrorTeam.tokenMessage}"></span>
+      </div>
+      <div class="alert alert-danger" th:if="${mirrorProblems != null and !mirrorProblems.isEmpty()}">
+        <i class="bi bi-exclamation-triangle"></i>
+        GitHub mirroring is failing for
+        <span th:each="r, i : ${mirrorProblems}"><a th:href="@{/teams/{s}/repos/{r}(s=${zoneSlug},r=${r})}" th:text="${r}">repo</a><span th:unless="${i.last}">, </span></span>.
+        Open the repo to see why — a rejected or expired token is the usual cause.
+      </div>
+      <div class="alert alert-warning" th:if="${mirrorTeam != null and mirrorTeam.tokenState.name() == 'OK' and mirrorTeam.tokenMessage != null}">
+        <i class="bi bi-hourglass-split"></i> <span th:text="${mirrorTeam.tokenMessage}"></span>
+      </div>
+      <div class="card mb-4" th:if="${mirrorTeam != null and mirrorTeam.featureOn}">
+        <div class="card-body">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <i class="bi bi-github"></i> <b>GitHub mirror</b>
+            <span class="badge text-bg-secondary" th:unless="${mirrorTeam.allowed}">not enabled for this team</span>
+            <span class="badge text-bg-success" th:if="${mirrorTeam.allowed and mirrorTeam.tokenSet and mirrorTeam.tokenState.name() == 'OK'}">token set</span>
+            <span class="badge text-bg-danger" th:if="${mirrorTeam.tokenState.name() == 'TOKEN_EXPIRED'}">token expired</span>
+            <span class="badge text-bg-warning" th:if="${mirrorTeam.allowed and !mirrorTeam.tokenSet}">no token yet</span>
+          </div>
+          <p class="small text-body-secondary mb-2" th:unless="${mirrorTeam.allowed}">
+            Pushing this team's code to GitHub needs a platform admin's permission. Ask one to allow it.
+          </p>
+          <th:block th:if="${mirrorTeam.allowed}">
+            <p class="small text-body-secondary mb-2">
+              One-way copy: Forgejo stays the source, GitHub gets every push. The GitHub repo must already exist. Use a
+              <b>fine-grained token</b> limited to the target repo(s) with only <b>Contents: read and write</b>.
+              The token is stored encrypted and never shown again.
+            </p>
+            <form method="post" th:action="@{/teams/{s}/mirror/token(s=${zoneSlug})}" class="row g-2 align-items-end mb-2" th:if="${canManageMembers}">
+              <div class="col-auto flex-grow-1">
+                <label class="form-label small mb-1" th:text="${mirrorTeam.tokenSet} ? 'Replace token' : 'GitHub token'">GitHub token</label>
+                <input class="form-control form-control-sm" type="password" name="token" autocomplete="off" required
+                       placeholder="github_pat_…" style="max-width:28rem">
+              </div>
+              <div class="col-auto">
+                <label class="form-label small mb-1">Expires (optional)</label>
+                <input class="form-control form-control-sm" type="date" name="expires">
+              </div>
+              <div class="col-auto"><button class="btn btn-sm btn-accent">Save token</button></div>
+            </form>
+            <form method="post" th:action="@{/teams/{s}/mirror/token/delete(s=${zoneSlug})}" th:if="${canManageMembers and mirrorTeam.tokenSet}"
+                  onsubmit="return confirm('Remove the GitHub token? Mirroring stops until you add another.')" class="mb-2">
+              <span class="small text-body-secondary me-2" th:if="${mirrorTeam.tokenExpires != null}" th:text="|Expires ${mirrorTeam.tokenExpires}|"></span>
+              <button class="btn btn-sm btn-outline-danger">Remove token</button>
+            </form>
+            <form method="post" th:action="@{/teams/{s}/mirror/settings(s=${zoneSlug})}" th:if="${canManageMembers}"
+                  class="d-flex flex-wrap align-items-center gap-3 mb-2">
+              <label class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" name="mirrorAll" value="true" th:checked="${mirrorTeam.mirrorAll}">
+                <span class="form-check-label small">Mirror every repo</span>
+              </label>
+              <input class="form-control form-control-sm w-auto" name="githubOwner" placeholder="GitHub user or org"
+                     th:value="${mirrorTeam.githubOwner}" title="Repos go to <owner>/<repo-name>">
+              <button class="btn btn-sm btn-outline-secondary">Save</button>
+              <span class="small text-body-secondary">Otherwise switch repos on one by one, on each repo's page.</span>
+            </form>
+            <form method="post" th:action="@{/teams/{s}/mirror/import(s=${zoneSlug})}" th:if="${canManageMembers and mirrorTeam.tokenSet}"
+                  class="row g-2 align-items-end pt-2 border-top">
+              <div class="col-auto">
+                <label class="form-label small mb-1">Start a repo from GitHub</label>
+                <input class="form-control form-control-sm" name="repo" placeholder="new repo name" required pattern="[a-z0-9][a-z0-9-]*">
+              </div>
+              <div class="col-auto">
+                <input class="form-control form-control-sm" name="target" placeholder="owner/repo on GitHub" required>
+              </div>
+              <div class="col-auto"><button class="btn btn-sm btn-outline-secondary">Import &amp; mirror</button></div>
+              <div class="col-12 small text-body-secondary">Copies the GitHub repo into this team once, then mirrors back to it. Use this when the GitHub repo already has commits.</div>
+            </form>
+          </th:block>
+        </div>
+      </div>
+
       <h2 class="ign-section-title mt-4 mb-2">
         Apps <span class="fw-normal text-lowercase" th:text="|· &lt;name&gt;.${zone.appsBase}|">·</span>
       </h2>
