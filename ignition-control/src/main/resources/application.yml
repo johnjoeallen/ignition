@@ -50,6 +50,10 @@ ignition:
   preview:
     # how often the PR-preview reaper checks for previews whose PR has closed
     reap-interval: ${IGN_PREVIEW_REAP_INTERVAL:1h}
+  mirror:
+    # GitHub push mirror (GITHUB-MIRROR-DESIGN.md). Off hides every mirror control; on shows the
+    # per-team "GitHub" button on the Teams page (platform admin) and the mirror card on each team page.
+    enabled: ${IGN_MIRROR_ENABLED:false}
   services:
     # image repos a dependent service in an app's compose.yaml may not use
     # (globs, comma-separated); empty = any image allowed

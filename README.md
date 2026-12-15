@@ -132,6 +132,7 @@ to create the platform admin. Then from the console:
   yet); from the team's console, add them as a team admin — they take it from
   there.
 - **Roster** — paste a slug list to bulk-provision or bulk-destroy an event.
+- **GitHub mirror** (off by default): set `IGN_MIRROR_ENABLED=true` on the controller, then a platform admin presses the **GitHub: off** button on a team's row on the Teams page to allow it for that team. The team admin then adds a GitHub token and switches repos on from the team page and each repo's page. See [GITHUB-MIRROR-DESIGN.md](GITHUB-MIRROR-DESIGN.md).
 - Per team: **move**, **destroy**; per app: **stop**; **stop idle teams' apps now** (the idle sweep `compose stop`s an app with no traffic and no log output for `IGN_SWEEP_TTL` — it never destroys anything).
 
 **Create app** in the team console seeds the repo with a starter `Dockerfile`
