@@ -116,7 +116,7 @@ export IGN_SECRET_KEY=$(head -c32 /dev/urandom | base64)   # zone-secret AES key
 export IGN_USER_SECRET_PEPPER=$(uuidgen)                    # per-user git secret key ingredient — keep it
 export IGN_PUBLIC_URL=https://ignition.example
 # DB password: file /etc/ignition/secrets/db_password — see "Secrets" below
-export IGN_SMTP_HOST=… IGN_SMTP_USERNAME=… IGN_SMTP_PASSWORD=… IGN_SMTP_FROM='Ignition <ignition@ignition.example>'
+export IGN_SMTP_HOST=… IGN_SMTP_USERNAME=… IGN_SMTP_FROM='Ignition <ignition@ignition.example>'
 docker compose --project-directory . -f templates/ignition-control-compose.yml up -d
 ```
 
@@ -133,7 +133,7 @@ A file takes priority; the old environment variable (`SPRING_DATASOURCE_PASSWORD
 | `db_password` | Postgres password (`POSTGRES_PASSWORD_FILE` and the control plane's datasource) | yes |
 | `ign_secret_key` | AES key for stored zone credentials (32 bytes, base64) | not yet |
 | `ign_user_secret_pepper` | per-user git secret ingredient (any UUID) | not yet |
-| `ign_smtp_password` | SMTP password | not yet |
+| `ign_smtp_password` | SMTP password | yes |
 
 Create each with `printf '%s'` (no trailing newline), mode `0400`:
 
