@@ -206,6 +206,61 @@ The node starts `active`. The scheduler places a new team on the active node wit
 the most free CPU; **pin** the node in the provision form to put a test team on
 it first. **Drain** stops new placements while existing zones keep running.
 
+## Upgrading a LAN node to WireGuard (no rebuild)
+
+A node registered with a LAN **Edge address** and Docker host can move to a WireGuard
+address without touching any zone, app or volume. A zone's labels are plain HTTP on the
+node Traefik's `web` entrypoint either way; the address lives in only four places: the
+node's **Edge address**, its **Docker host**, the node Traefik's bind/trust settings, and
+the controller's firewall. Overlap the two paths, flip, then remove the old one — rolling
+back is a one-field edit until the last step. The example moves `spitfire`
+(LAN `10.0.0.138`) onto tunnel address `10.44.0.12`, with the controller `iris`
+(LAN `10.0.0.1`, tunnel `10.44.0.11`).
+
+**1. Add WireGuard next to the LAN path.** Re-run the script on the node with the WireGuard
+options, binding **both** addresses and trusting **both** paths, so nothing changes yet:
+
+```bash
+scripts/init-node.sh --pubkey "ssh-ed25519 AAAA… ignition-control" --node-traefik \
+  --wg-address 10.44.0.12/24 --wg-peer-pubkey "<controller wg public key>" \
+  --wg-peer-allowed 10.44.0.11/32 \
+  --bind-addr 10.0.0.138,10.44.0.12 --trusted-ip 10.0.0.1/32,10.44.0.11/32
+```
+
+The node Traefik is recreated with both addresses (a few seconds' blip if its bind set changed).
+Then add the peer on the controller as printed — with `endpoint 10.0.0.138:51820`, so the tunnel
+rides the LAN underneath for now — and check `sudo wg show` (a handshake) and `ping 10.44.0.12`.
+
+**2. Open the tunnel path on the controller** (and the node's own input rules for `wg0`, if it
+has a default-drop policy: `tcp/22` and `tcp/80` from `wg0`):
+
+```bash
+sudo nft add rule inet filter forward iifname { "docker0", "br-*" } oifname "wg0" ip daddr 10.44.0.12 tcp dport 22 accept
+sudo nft add rule inet filter forward iifname { "docker0", "br-*" } oifname "wg0" ip daddr 10.44.0.12 tcp dport 80 accept
+```
+
+Check before flipping — both over the tunnel, from the controller:
+
+```bash
+docker exec ignition-control ssh ign-mgr@10.44.0.12 docker ps
+docker exec ignition-control wget -q -S -O /dev/null http://10.44.0.12/     # a Traefik 404 = reachable
+```
+
+**3. Flip, in the console** (**Nodes →** the node → edit): set **Edge address** to `10.44.0.12`
+and **Docker host** to `ssh://ign-mgr@10.44.0.12`, then save. Saving rewrites the edge route of
+every zone on the node immediately. Verify a zone: `curl -sk https://git.<slug>.<base>/api/healthz`,
+and watch the controller's log for Forgejo calls to `http://10.44.0.12:80`. To roll back, put the
+two old values back.
+
+**4. Remove the LAN path.** Re-run the script with only the tunnel address
+(`--bind-addr 10.44.0.12 --trusted-ip 10.44.0.11/32` — the script deletes its extra-address override
+so the old address stops being bound), then delete the old LAN nft rules on the controller and, if you
+like, the stale `known_hosts` line for the LAN address in the controller's `/work/control/ssh/known_hosts`.
+
+If the node later leaves the LAN, only the WireGuard endpoint changes (set it on the node with
+`--wg-peer-endpoint` and a keepalive, or edit the peer's `Endpoint` on the controller) — the node's
+identity is its tunnel address, and nothing in Ignition has to change.
+
 ## Current limits
 
 Read these before putting real teams on a second node.

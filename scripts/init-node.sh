@@ -30,10 +30,13 @@
 #                       bound to --wg-address (or --bind-addr), no TLS/ACME. This is
 #                       what the controller's edge proxies to. Trusts X-Forwarded-*
 #                       from --wg-peer-allowed (or --trusted-ip) only.
-#   --bind-addr IP      address for the node Traefik's :80 (default: --wg-address;
-#                       give your LAN address if there is no WireGuard link)
-#   --trusted-ip CIDR   the controller as this node sees it, e.g. 10.0.0.1/32
-#                       (default: --wg-peer-allowed)
+#   --bind-addr IP[,IP] address(es) for the node Traefik's :80 (default: --wg-address;
+#                       give your LAN address if there is no WireGuard link).
+#                       Several are bound at once — use both the old and new address
+#                       while moving a node from LAN to WireGuard (docs/adding-a-node.md)
+#   --trusted-ip CIDR[,CIDR]
+#                       the controller as this node sees it, e.g. 10.0.0.1/32
+#                       (default: --wg-peer-allowed); list every path while migrating
 #   --core              also start Traefik + Watchtower from
 #                       templates/traefik-core-compose.yml. Needs BASE_DOMAIN,
 #                       ACME_EMAIL, ACME_DNS_PROVIDER exported and DNS creds in
@@ -62,7 +65,7 @@ while [ $# -gt 0 ]; do
     --wg-peer-endpoint) WG_PEER_ENDPOINT="${2:?}"; shift 2 ;;
     --wg-listen-port)   WG_PORT="${2:?}"; shift 2 ;;
     --wg-iface)         WG_IF="${2:?}"; shift 2 ;;
-    -h|--help)          sed -n '2,44p' "$0"; exit 0 ;;
+    -h|--help)          sed -n '2,47p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -90,6 +93,7 @@ sudo -n true 2>/dev/null || sudo -v || die "sudo is required"   # -v alone promp
 
 if [ "$NODE_TRAEFIK" = 1 ]; then
   [ -n "$BIND_ADDR" ] || BIND_ADDR="${WG_ADDR%%/*}"
+  BIND_ADDR="${BIND_ADDR// /}"; TRUSTED_IP="${TRUSTED_IP// /}"
   [ -n "$TRUSTED_IP" ] || TRUSTED_IP="$WG_PEER_ALLOWED"
   [ -n "$BIND_ADDR" ] && [ -n "$TRUSTED_IP" ] \
     || die "--node-traefik needs an address to bind and a controller to trust: --wg-address/--wg-peer-allowed, or --bind-addr and --trusted-ip"
@@ -243,16 +247,29 @@ fi
 if [ "$NODE_TRAEFIK" = 1 ]; then
   step "node Traefik (internal-only, behind the controller's edge)"
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-  bind="$BIND_ADDR"
+  IFS=',' read -r -a binds <<< "$BIND_ADDR"
+  first="${binds[0]}"
   # run from a copy in the service account's own home: it must not read the admin's
   # checkout (which can hold a .env with the controller's secrets)
   TH="$(getent passwd "$TARGET" | cut -d: -f6)"
   sudo install -d -o "$TARGET" -m 755 "$TH/ignition-node"
   sudo install -o "$TARGET" -m 644 "$ROOT/templates/traefik-node-compose.yml" "$TH/ignition-node/compose.yml"
-  AS env NODE_BIND_ADDR="$bind" EDGE_TRUSTED_IP="$TRUSTED_IP" \
-    docker compose --project-directory "$TH/ignition-node" --env-file /dev/null \
-    -f "$TH/ignition-node/compose.yml" up -d
-  ok "Traefik listening on $bind:80 (trusts X-Forwarded-* from $TRUSTED_IP)"
+  files=(-f "$TH/ignition-node/compose.yml")
+  if [ "${#binds[@]}" -gt 1 ]; then
+    # the compose file publishes the first address; extra addresses are appended by an override
+    # (compose appends `ports:` lists across files)
+    {
+      echo "services:"; echo "  traefik:"; echo "    ports:"
+      for extra in "${binds[@]:1}"; do echo "      - \"$extra:80:80\""; done
+    } | sudo tee "$TH/ignition-node/compose.override.yml" >/dev/null
+    sudo chown "$TARGET" "$TH/ignition-node/compose.override.yml"
+    files+=(-f "$TH/ignition-node/compose.override.yml")
+  else
+    sudo rm -f "$TH/ignition-node/compose.override.yml"   # a stale override would keep an old address bound
+  fi
+  AS env NODE_BIND_ADDR="$first" EDGE_TRUSTED_IP="$TRUSTED_IP" \
+    docker compose --project-directory "$TH/ignition-node" --env-file /dev/null "${files[@]}" up -d
+  ok "Traefik listening on ${BIND_ADDR//,/:80, }:80 (trusts X-Forwarded-* from $TRUSTED_IP)"
 fi
 
 # ---------------------------------------------------------------- summary
@@ -280,8 +297,12 @@ note "     docker exec ignition-control ssh $TARGET@$HOSTREF docker ps"
 note "3. register in the console (Nodes -> Register a node):"
 note "     Docker host   ssh://$TARGET@$HOSTREF"
 if [ "$NODE_TRAEFIK" = 1 ]; then
-  note "     Edge address  $BIND_ADDR      (so the edge routes this node's zones here)"
-  note "4. let the controller's containers reach it (nftables forward chain on the controller;"
-  note "   replace <oif> with wg0, or lan0 if you used a LAN address):"
-  note "     sudo nft add rule inet filter forward iifname { \"docker0\", \"br-*\" } oifname \"<oif>\" ip daddr $BIND_ADDR tcp dport 80 accept"
+  note "     Edge address  ${BIND_ADDR%%,*}      (any one address this node binds; with several, pick the one"
+  note "                   the controller should use now — you can change it later without re-provisioning)"
+  note "4. let the controller's containers reach each address (nftables forward chain on the controller;"
+  note "   <oif> is wg0 for a tunnel address, lan0 for a LAN address):"
+  IFS=',' read -r -a _b <<< "$BIND_ADDR"
+  for a in "${_b[@]}"; do
+    note "     sudo nft add rule inet filter forward iifname { \"docker0\", \"br-*\" } oifname \"<oif>\" ip daddr $a tcp dport 80 accept"
+  done
 fi
