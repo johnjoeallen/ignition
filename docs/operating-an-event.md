@@ -52,7 +52,7 @@ printf 'YOUR_PROVIDER_TOKEN=…\n' > acme.env          # DNS API creds for the A
 export IGN_SECRET_KEY=$(head -c32 /dev/urandom | base64)   # zone-secret AES key — keep it
 export IGN_USER_SECRET_PEPPER=$(uuidgen)                    # per-user git secret key ingredient — keep it
 export IGN_PUBLIC_URL=https://ignition.example
-export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+# DB password: file /etc/ignition/secrets/db_password — see "Secrets" in the README
 export IGN_SMTP_HOST=… IGN_SMTP_USERNAME=… IGN_SMTP_PASSWORD=… IGN_SMTP_FROM='Ignition <ignition@ignition.example>'
 docker compose --project-directory . -f templates/ignition-control-compose.yml up -d
 ```

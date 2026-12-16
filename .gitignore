@@ -10,6 +10,9 @@ Thumbs.db
 acme.env
 .env.*
 !.env.example
+secrets/
+*.secret
+/etc/ignition/
 
 # demo/ generator — everything gen-templates.sh / render.sh produce
 /demo/templates/

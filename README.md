@@ -115,10 +115,38 @@ printf 'YOUR_PROVIDER_TOKEN=…\n' > acme.env       # DNS API creds for the ACME
 export IGN_SECRET_KEY=$(head -c32 /dev/urandom | base64)   # zone-secret AES key — keep it
 export IGN_USER_SECRET_PEPPER=$(uuidgen)                    # per-user git secret key ingredient — keep it
 export IGN_PUBLIC_URL=https://ignition.example
-export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+# DB password: file /etc/ignition/secrets/db_password — see "Secrets" below
 export IGN_SMTP_HOST=… IGN_SMTP_USERNAME=… IGN_SMTP_PASSWORD=… IGN_SMTP_FROM='Ignition <ignition@ignition.example>'
 docker compose --project-directory . -f templates/ignition-control-compose.yml up -d
 ```
+
+### Secrets
+
+Secrets are read from files, not environment variables. The files live on the host in
+`/etc/ignition/secrets` (outside the repo), are mounted by Compose at `/run/secrets/<name>`,
+and the control plane picks them up through `spring.config.import: optional:configtree:/run/secrets/`.
+A file takes priority; the old environment variable (`SPRING_DATASOURCE_PASSWORD`, `IGN_SECRET_KEY`,
+`IGN_USER_SECRET_PEPPER`, `IGN_SMTP_PASSWORD`) is only a fallback.
+
+| file | used for | wired in `ignition-control-compose.yml` |
+|---|---|---|
+| `db_password` | Postgres password (`POSTGRES_PASSWORD_FILE` and the control plane's datasource) | yes |
+| `ign_secret_key` | AES key for stored zone credentials (32 bytes, base64) | not yet |
+| `ign_user_secret_pepper` | per-user git secret ingredient (any UUID) | not yet |
+| `ign_smtp_password` | SMTP password | not yet |
+
+Create each with `printf '%s'` (no trailing newline), mode `0400`:
+
+```bash
+sudo install -d -m 0700 /etc/ignition/secrets
+openssl rand -hex 24 | tr -d '\n' | sudo tee /etc/ignition/secrets/db_password >/dev/null
+sudo chmod 0400 /etc/ignition/secrets/db_password
+# or from a value you already hold:  printf '%s' "$VALUE" | sudo tee /etc/ignition/secrets/<name> >/dev/null
+```
+
+`ignition-control` refuses to start with a blank secret key or pepper unless the `dev` or `test`
+profile is active. Postgres reads `POSTGRES_PASSWORD_FILE` only when it first initialises the data
+directory; an existing database keeps its current password, so change it there (`ALTER USER`) to match the file.
 
 First run logs a one-time setup code (`IGNITION SETUP …`). Open
 **`https://ignition.example/setup`**, enter it plus an email and password

@@ -17,6 +17,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 @SpringBootTest
 @TestPropertySource(properties = {
         "ignition.secret-key=/DoDwvqamAc1dBkxMs9k7J3mrLX1ORbse5AK1Z2Sa/k=",
+        "ignition.user-secret-pepper=test-pepper",
         "ignition.work-dir=target/test-work",
         "ignition.smtp.host=localhost",
         "ignition.smtp.username=ignition",

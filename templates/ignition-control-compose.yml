@@ -7,7 +7,7 @@
 #   export IGN_PUBLIC_URL=https://ignition.example      # builds the links in emails
 #   export IGN_SECRET_KEY=$(head -c32 /dev/urandom | base64) # zone_secret AES key — keep it
 #   export IGN_USER_SECRET_PEPPER=$(uuidgen)             # per-user git secret key ingredient — keep it
-#   export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+#   # DB password: file /etc/ignition/secrets/db_password (see "Secrets" in README.md)
 #   # SMTP is required — the service will not start without it:
 #   export IGN_SMTP_HOST=… IGN_SMTP_USERNAME=… IGN_SMTP_PASSWORD=… IGN_SMTP_FROM='Ignition <ignition@ignition.example>'
 #   docker compose --project-directory . -f templates/ignition-control-compose.yml up -d
@@ -28,6 +28,12 @@ networks:
     external: true
   ignition-internal:
     name: ignition-internal
+
+# Secret files live on the host, outside the repo; mounted read-only at /run/secrets/<name>.
+# See "Secrets" in README.md.
+secrets:
+  db_password:
+    file: /etc/ignition/secrets/db_password
 
 volumes:
   ignition-pgdata:
@@ -52,9 +58,11 @@ services:
     environment:
       POSTGRES_DB: ignition
       POSTGRES_USER: ignition
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     volumes:
       - ignition-pgdata:/var/lib/postgresql/data
+    secrets:
+      - db_password
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ignition -d ignition"]
       interval: 5s
@@ -80,7 +88,6 @@ services:
       DOCKER_API_VERSION: ${DOCKER_API_VERSION:-1.44}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ignition
       SPRING_DATASOURCE_USERNAME: ignition
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       # SMTP — required; the service fails fast if unset
       IGN_SMTP_HOST: ${IGN_SMTP_HOST:?set IGN_SMTP_HOST}
       IGN_SMTP_PORT: ${IGN_SMTP_PORT:-587}
@@ -121,6 +128,8 @@ services:
       # gets a new digest — same mechanism as deployed app containers. Postgres,
       # Traefik and the rest stay untouched (no label).
       com.centurylinklabs.watchtower.enable: "true"
+    secrets:
+      - db_password
     networks:
       - traefik-public
       - ignition-internal

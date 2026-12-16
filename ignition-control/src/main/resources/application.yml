@@ -1,12 +1,17 @@
 spring:
   application:
     name: ignition-control
+  config:
+    # Docker/Compose secrets: each file in /run/secrets becomes a property named after the file.
+    # "optional:" means local dev without /run/secrets still starts.
+    import: optional:configtree:/run/secrets/
   thymeleaf:
     cache: false
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ignition}
     username: ${SPRING_DATASOURCE_USERNAME:ignition}
-    password: ${SPRING_DATASOURCE_PASSWORD:ignition}
+    # file first, then legacy env var; empty default so a missing secret fails auth instead of using a known password
+    password: ${db_password:${SPRING_DATASOURCE_PASSWORD:}}
   jpa:
     open-in-view: false
     hibernate:
@@ -31,8 +36,8 @@ management:
 ignition:
   base-domain: ${IGN_BASE_DOMAIN:${BASE_DOMAIN:ignition.example}}
   work-dir: ${IGN_WORK_DIR:../work}
-  secret-key: ${IGN_SECRET_KEY:}
-  user-secret-pepper: ${IGN_USER_SECRET_PEPPER:}
+  secret-key: ${ign_secret_key:${IGN_SECRET_KEY:}}
+  user-secret-pepper: ${ign_user_secret_pepper:${IGN_USER_SECRET_PEPPER:}}
   public-url: ${IGN_PUBLIC_URL:http://localhost:8790}
   insecure-tls: ${IGN_INSECURE_TLS:false}
   private-repos: ${IGN_PRIVATE_REPOS:true}
@@ -41,7 +46,7 @@ ignition:
     host: ${IGN_SMTP_HOST:}
     port: ${IGN_SMTP_PORT:587}
     username: ${IGN_SMTP_USERNAME:}
-    password: ${IGN_SMTP_PASSWORD:}
+    password: ${ign_smtp_password:${IGN_SMTP_PASSWORD:}}
     from: ${IGN_SMTP_FROM:}
     starttls: ${IGN_SMTP_STARTTLS:true}
   sweep:
