@@ -10,9 +10,11 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 ARG GIT_SHA=unknown
 WORKDIR /src
 COPY pom.xml .
-RUN mvn -q -B -e -DskipTests dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -q -B -e -DskipTests dependency:go-offline
 COPY src ./src
-RUN mvn -q -B -e -DskipTests -Dgit.commit=${GIT_SHA} package && cp target/ignition-control.jar /ignition-control.jar
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -q -B -e -DskipTests -Dgit.commit=${GIT_SHA} package && cp target/ignition-control.jar /ignition-control.jar
 
 FROM eclipse-temurin:21-jre
 # The release tag without the v (1.2.3), or main-<sha> for a non-tag build — set by CI
