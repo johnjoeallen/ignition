@@ -125,7 +125,7 @@ public class AppService {
         String rendered;
         try {
             rendered = composeBuilder.build(slug, name, channel, image, port, repoYaml, repoEnv,
-                    secrets.forApp(slug, repo, secretScope(channel, name, repo)),
+                    secrets.effective(slug, repo, secretScope(channel, name, repo)),
                     nodes.findById(z.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false));
         } catch (ComposeSpecException e) {
             log.warn("deploy {}/{} [{}]: compose.yaml rejected — {}", slug, name, channel, e.getMessage());
@@ -257,6 +257,25 @@ public class AppService {
                 }
                 for (DeployedApp p : previews) {
                     redeployPreview(slug, name, p.name());
+                }
+            }
+            case SHARED -> {
+                // every deployment that exists; the ones that don't are simply not running anything yet
+                boolean any = false;
+                if (apps.findByZoneAndName(slug, name).isPresent()) {
+                    redeploy(slug, name, SecretScope.RELEASE);
+                    any = true;
+                }
+                if (devApps.findByZoneAndName(slug, name).isPresent()) {
+                    redeploy(slug, name, SecretScope.DEV);
+                    any = true;
+                }
+                if (!previewsForApp(slug, name).isEmpty()) {
+                    redeploy(slug, name, SecretScope.PREVIEW);
+                    any = true;
+                }
+                if (!any) {
+                    throw new IllegalArgumentException(name + " has nothing deployed");
                 }
             }
         }

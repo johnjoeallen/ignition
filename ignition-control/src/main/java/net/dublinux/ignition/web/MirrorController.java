@@ -32,12 +32,14 @@ public class MirrorController {
     }
 
     @PostMapping("/teams/{slug}/mirror-allowed")
-    public String allow(@PathVariable String slug, @RequestParam(defaultValue = "false") boolean allowed) {
+    public String allow(@PathVariable String slug, @RequestParam(defaultValue = "false") boolean allowed,
+                        @RequestParam(required = false) String back) {
+        String to = "team".equals(back) ? "/teams/" + slug : "/";
         try {
             mirror.setAllowed(slug, allowed);
-            return "redirect:/?m=" + enc("GitHub mirroring " + (allowed ? "allowed" : "not allowed") + " for " + slug);
+            return "redirect:" + to + "?m=" + enc("GitHub mirroring " + (allowed ? "allowed" : "not allowed") + " for " + slug);
         } catch (RuntimeException e) {
-            return "redirect:/?m=" + enc(e.getMessage());
+            return "redirect:" + to + "?m=" + enc(e.getMessage());
         }
     }
 

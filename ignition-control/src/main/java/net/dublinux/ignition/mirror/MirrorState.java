@@ -17,6 +17,8 @@ public enum MirrorState {
     TARGET_MISSING(true, "the GitHub repo was not found"),
     /** The team's recorded expiry date has passed (GitHub has not necessarily said so yet). */
     TOKEN_EXPIRED(true, "the token's recorded expiry date has passed"),
+    /** GitHub accepted the credentials but refused the push itself: secret scanning, a branch rule, a non-fast-forward. */
+    PUSH_REJECTED(true, "GitHub refused the push"),
     FAILED(true, "the last push failed"),
     /** Switched on for the repo, but the platform, the team or the token isn't in place. */
     BLOCKED(false, "waiting — see the team's mirror settings");
@@ -47,6 +49,11 @@ public enum MirrorState {
             return OK;
         }
         String e = lastError.toLowerCase(Locale.ROOT);
+        if (e.contains("gh013") || e.contains("push protection") || e.contains("repository rule violations")
+                || e.contains("non-fast-forward") || e.contains("[rejected]") || e.contains("[remote rejected]")
+                || e.contains("fetch first") || e.contains("pre-receive hook declined")) {
+            return PUSH_REJECTED;
+        }
         if (e.contains("credentials are incorrect") || e.contains("have expired") || e.contains("authentication failed")
                 || e.contains("invalid username or token") || e.contains("bad credentials")
                 || e.contains("could not read username") || e.contains("401")) {
@@ -65,5 +72,57 @@ public enum MirrorState {
     /** Two or three pushes in quick succession can collide; Forgejo clears it on the next sync. */
     public static boolean transientCollision(String lastError) {
         return lastError != null && lastError.contains("reference already exists");
+    }
+
+    private static final java.util.regex.Pattern SECRET_KIND = java.util.regex.Pattern.compile("[—-]{2,}\\s*(.+?)\\s*[—-]{3,}");
+    private static final java.util.regex.Pattern SECRET_PATH = java.util.regex.Pattern.compile("path:\\s*(\\S+)");
+    private static final java.util.regex.Pattern CREDS_IN_URL = java.util.regex.Pattern.compile("(://)[^/@\\s]+@");
+
+    /** Git's output as stored: no "remote: " noise, no blank runs, no credentials in a URL, capped. */
+    public static String clean(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String line : raw.split("\\R")) {
+            String l = line.replaceFirst("^\\s*(remote:\\s?)+", "").stripTrailing();
+            l = CREDS_IN_URL.matcher(l).replaceAll("$1");
+            if (l.isBlank() && (sb.length() == 0 || sb.charAt(sb.length() - 1) == '\n'
+                    && sb.length() > 1 && sb.charAt(sb.length() - 2) == '\n')) {
+                continue;
+            }
+            sb.append(l).append('\n');
+        }
+        String t = sb.toString().strip();
+        return t.length() > 6000 ? t.substring(0, 6000) + "\n…(truncated)" : t;
+    }
+
+    /** One line saying what happened, taken from the cleaned git output. */
+    public static String headline(String cleaned) {
+        if (cleaned == null || cleaned.isBlank()) {
+            return null;
+        }
+        String lower = cleaned.toLowerCase(Locale.ROOT);
+        if (lower.contains("push cannot contain secrets") || lower.contains("push protection")) {
+            var kind = SECRET_KIND.matcher(cleaned);
+            var path = SECRET_PATH.matcher(cleaned);
+            String what = kind.find() ? kind.group(1) : "a secret";
+            String where = path.find() ? " in " + path.group(1) : "";
+            return "GitHub push protection blocked the push: it found " + what + where
+                    + " in the commit history";
+        }
+        if (lower.contains("gh013") || lower.contains("repository rule violations")) {
+            return "GitHub blocked the push: a repository rule was violated";
+        }
+        if (lower.contains("non-fast-forward") || lower.contains("fetch first")) {
+            return "GitHub has commits Forgejo doesn't, so the push is not a fast-forward";
+        }
+        for (String l : cleaned.split("\\R")) {
+            if (!l.isBlank() && !l.startsWith("error: failed to push")) {
+                return l.length() > 240 ? l.substring(0, 240) + "…" : l;
+            }
+        }
+        String first = cleaned.lines().findFirst().orElse("");
+        return first.length() > 240 ? first.substring(0, 240) + "…" : first;
     }
 }

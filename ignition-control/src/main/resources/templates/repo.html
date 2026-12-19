@@ -140,11 +140,19 @@
             <b th:case="'TOKEN_EXPIRED'">The GitHub token's expiry date has passed.</b>
             <b th:case="'NO_WRITE_ACCESS'">The token is valid but can't write to this GitHub repo.</b>
             <b th:case="'TARGET_MISSING'">GitHub says that repo doesn't exist, or the token can't see it.</b>
+            <b th:case="'PUSH_REJECTED'" th:text="${T(net.dublinux.ignition.mirror.MirrorState).headline(mirror.error) ?: 'GitHub refused the push.'}">GitHub refused the push.</b>
             <b th:case="*">The last push to GitHub failed.</b>
             <span th:if="${mirror.state.tokenProblem()}"> Paste a fresh token on the <a th:href="@{/teams/{s}(s=${zoneSlug})}">team page</a>
               (fine-grained, Contents: read and write on this repo); the mirror is re-created with it.</span>
             <span th:if="${mirror.state.name() == 'TARGET_MISSING'}"> Create the GitHub repo first and check the owner/name.</span>
-            <div class="font-monospace mt-1 text-break" th:if="${mirror.error != null}" th:text="${mirror.error}"></div>
+            <span th:if="${mirror.state.name() == 'PUSH_REJECTED'}"> The mirror retries on every commit and every few hours, so it keeps
+              failing until GitHub accepts the history (or the rule is fixed). The full text from GitHub is below.</span>
+            <details class="mt-1" th:if="${mirror.error != null}" open>
+              <summary class="small">Push log (last attempt<span th:if="${mirror.checkedAt != null}"
+                th:text="|, checked ${#temporals.format(mirror.checkedAt.atZone(T(java.time.ZoneOffset).UTC), 'd MMM HH:mm')} UTC|"></span>)</summary>
+              <pre class="font-monospace small mb-0 mt-1 text-break" style="white-space:pre-wrap;max-height:22rem;overflow:auto"
+                   th:text="${mirror.error}"></pre>
+            </details>
           </div>
           <div class="small text-body-secondary mb-2" th:if="${mirror.enabled and mirror.state.name() == 'BLOCKED'}">
             Waiting for the team's GitHub token (team page).
@@ -483,7 +491,8 @@
         <div class="card-body">
         <h2 class="ign-section-title mb-3">Secrets</h2>
         <p class="text-body-secondary small">Runtime environment variables that stay out of the repo — API keys,
-          tokens. Each environment has its own set, merged into that deployment's web container at deploy time
+          tokens. Put a value in <b>Shared</b> once and every deployment gets it; add the same name to one
+          environment to override it there. Each environment can also have its own, merged into that deployment's web container at deploy time
           and winning over <code>.env</code>. <b>Write-only:</b> once saved a value can't be read back here, only
           replaced or deleted.</p>
         <details th:each="sec : ${secretSections}" class="border rounded mb-2" th:attr="data-secrets=${sec.scope}"

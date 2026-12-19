@@ -321,7 +321,7 @@ public class MirrorService {
             if (s == MirrorState.OK && last == null) {
                 s = MirrorState.PENDING;
             }
-            saveStatus(cfg, s, err.isBlank() ? null : firstLine(err), last);
+            saveStatus(cfg, s, err.isBlank() ? null : MirrorState.clean(err), last);
             return;
         }
         saveStatus(cfg, MirrorState.FAILED, "the mirror is missing in Forgejo — press Re-create", null);
@@ -353,8 +353,10 @@ public class MirrorService {
     }
 
     /** Repos whose mirror needs a person, for the team-page banner. */
-    public List<String> problems(String slug) {
-        List<String> out = new ArrayList<>();
+    public record Problem(String repo, String what, String headline) {}
+
+    public List<Problem> problems(String slug) {
+        List<Problem> out = new ArrayList<>();
         Zone z = zones.find(slug).orElse(null);
         if (z == null) {
             return out;
@@ -362,7 +364,8 @@ public class MirrorService {
         for (AppConfig cfg : configs.findAll()) {
             if (cfg.zone().equals(slug) && (cfg.mirrorEnabled() || z.mirrorAll()) && cfg.mirrorState() != null
                     && MirrorState.valueOf(cfg.mirrorState()).problem()) {
-                out.add(cfg.name());
+                var st = MirrorState.valueOf(cfg.mirrorState());
+                out.add(new Problem(cfg.name(), st.label(), MirrorState.headline(cfg.mirrorError())));
             }
         }
         return out;
@@ -431,13 +434,6 @@ public class MirrorService {
         } catch (RuntimeException e) {
             return null;
         }
-    }
-
-    private static String firstLine(String s) {
-        String t = s.strip();
-        int nl = t.indexOf('\n');
-        t = nl < 0 ? t : t.substring(0, nl);
-        return t.length() > 300 ? t.substring(0, 300) + "…" : t;
     }
 
     private Zone zone(String slug) {

@@ -88,6 +88,33 @@ public class AppSecretService {
         repo.deleteByZoneAndApp(zone, app);
     }
 
+    /**
+     * What a deployment of this environment actually gets: the shared set, then the environment's own on top.
+     * Never expose this to a page.
+     */
+    public Map<String, String> effective(String zone, String app, SecretScope scope) {
+        return scope == SecretScope.SHARED ? forApp(zone, app, scope)
+                : overlay(forApp(zone, app, SecretScope.SHARED), forApp(zone, app, scope));
+    }
+
+    /** The shared set with an environment's own on top: same name, the environment wins. */
+    static Map<String, String> overlay(Map<String, String> shared, Map<String, String> own) {
+        Map<String, String> out = new LinkedHashMap<>(shared);
+        out.putAll(own);
+        return out;
+    }
+
+    /** When the secrets this environment gets last changed: its own set or the shared one, whichever is later. */
+    public Optional<Instant> effectiveChangedAt(String zone, String app, SecretScope scope) {
+        Optional<Instant> own = changedAt(zone, app, scope);
+        if (scope == SecretScope.SHARED) {
+            return own;
+        }
+        Optional<Instant> shared = changedAt(zone, app, SecretScope.SHARED);
+        return own.isPresent() && shared.isPresent() ? Optional.of(own.get().isAfter(shared.get()) ? own.get() : shared.get())
+                : own.isPresent() ? own : shared;
+    }
+
     /** Decrypted {@code NAME -> value}, for merging into a deploy. Never expose this to a page. */
     public Map<String, String> forApp(String zone, String app, SecretScope scope) {
         Map<String, String> out = new LinkedHashMap<>();

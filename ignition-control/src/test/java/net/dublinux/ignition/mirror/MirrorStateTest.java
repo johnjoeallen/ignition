@@ -51,4 +51,25 @@ class MirrorStateTest {
         assertThat(MirrorService.normalizeTarget("https://github.com/acme/up-periscope.git")).isEqualTo("acme/up-periscope");
         assertThat(MirrorService.normalizeTarget(" acme/up-periscope/ ")).isEqualTo("acme/up-periscope");
     }
+
+    private static final String GH013 = "error: failed to push some refs to 'https://x-access-token:ghp_abc@github.com/o/r.git'\n"
+            + "remote: error: GH013: Repository rule violations found for refs/heads/main.\n"
+            + "remote: - GITHUB PUSH PROTECTION\nremote:     - Push cannot contain secrets\nremote: \n"
+            + "remote:       —— Slack API Token ———————————————————\n"
+            + "remote:          - commit: 1ff9519\nremote:            path: scripts/verify-engines.sh:18\n";
+
+    @Test
+    void secretScanningIsAPushRejectionNotACredentialProblem() {
+        assertThat(MirrorState.classify(GH013)).isEqualTo(MirrorState.PUSH_REJECTED);
+        assertThat(MirrorState.PUSH_REJECTED.problem()).isTrue();
+        assertThat(MirrorState.PUSH_REJECTED.tokenProblem()).isFalse();
+        assertThat(MirrorState.classify("! [rejected] main -> main (non-fast-forward)")).isEqualTo(MirrorState.PUSH_REJECTED);
+    }
+
+    @Test
+    void headlineNamesTheSecretAndFile_andCleanDropsCredentials() {
+        String c = MirrorState.clean(GH013);
+        assertThat(c).doesNotContain("ghp_abc").doesNotContain("remote: ");
+        assertThat(MirrorState.headline(c)).contains("Slack API Token").contains("scripts/verify-engines.sh:18");
+    }
 }

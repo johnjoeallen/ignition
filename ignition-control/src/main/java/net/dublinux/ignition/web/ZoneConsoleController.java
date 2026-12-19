@@ -85,6 +85,10 @@ public class ZoneConsoleController {
                     .map(net.dublinux.ignition.app.DevDeployment::deployedAt).orElse(null);
             case PREVIEW -> apps.previewsForApp(slug, repo).stream()
                     .map(DeployedApp::deployedAt).min(java.util.Comparator.naturalOrder()).orElse(null);
+            // shared: the oldest of whatever is deployed, so "pending" means some deployment predates the change
+            case SHARED -> java.util.stream.Stream.of(SecretScope.RELEASE, SecretScope.DEV, SecretScope.PREVIEW)
+                    .map(x -> deployedAt(slug, repo, x)).filter(java.util.Objects::nonNull)
+                    .min(java.util.Comparator.naturalOrder()).orElse(null);
         };
     }
 
@@ -94,7 +98,7 @@ public class ZoneConsoleController {
         if (deployedAt == null) {
             return "undeployed";
         }
-        return appSecrets.changedAt(slug, repo, scope).filter(deployedAt::isBefore).isPresent() ? "pending" : "current";
+        return appSecrets.effectiveChangedAt(slug, repo, scope).filter(deployedAt::isBefore).isPresent() ? "pending" : "current";
     }
 
     /** One row in the Dev table — an app's deploy-from-main deployment. */
@@ -176,6 +180,7 @@ public class ZoneConsoleController {
             mirror.refresh(slug);
             model.addAttribute("mirrorTeam", mirror.team(slug));
             model.addAttribute("mirrorProblems", mirror.problems(slug));
+            model.addAttribute("canAllowMirror", currentUser.isPlatformAdmin());
         }
         return "zone";
     }
@@ -499,6 +504,10 @@ public class ZoneConsoleController {
         model.addAttribute("releaseUrl", releaseApp.map(x -> x.url(releaseBase)).orElse(null));
         model.addAttribute("statusUrl", "/teams/" + slug + "/apps/status");
         model.addAttribute("secretSections", List.of(
+                new SecretSection("shared", "Shared — all environments",
+                        "Applies to release, dev and every PR preview. A secret of the same name in an environment below overrides it.",
+                        restartState(slug, repo, SecretScope.SHARED),
+                        appSecrets.list(slug, repo, SecretScope.SHARED)),
                 new SecretSection("release", "Release",
                         "Used by tagged releases, at " + repo + ".apps." + slug + "…",
                         restartState(slug, repo, SecretScope.RELEASE),
@@ -558,8 +567,9 @@ public class ZoneConsoleController {
             appSecrets.put(slug, repo, sc, name.strip(), value,
                     currentUser.get().map(u -> u.email()).orElse(null));
             String when = deployedAt(slug, repo, sc) == null
-                    ? (sc == SecretScope.PREVIEW
-                            ? " — every PR preview will get it when it's deployed"
+                    ? (sc == SecretScope.PREVIEW || sc == SecretScope.SHARED
+                            ? (sc == SecretScope.SHARED ? " — every deployment" : " — every PR preview")
+                                    + " will get it when it's deployed"
                             : " — it will be used by the first " + sc.key() + " deployment")
                     : " — it applies at the next deploy, or press Restart with new secrets";
             return redirectRepo(slug, repo, "secret " + name.strip() + " saved for " + sc.key() + when)

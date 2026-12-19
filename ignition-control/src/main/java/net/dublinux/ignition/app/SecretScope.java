@@ -9,7 +9,9 @@ public enum SecretScope {
     /** The deploy-from-main host, {@code <app>.dev.<zone>…}. */
     DEV,
     /** Every PR preview of the repo, {@code <repo>-pr-<n>.apps.<zone>…}. */
-    PREVIEW;
+    PREVIEW,
+    /** Every deployment of the repo — release, dev and previews. An environment's own secret of the same name wins. */
+    SHARED;
 
     public String key() {
         return name().toLowerCase(Locale.ROOT);
