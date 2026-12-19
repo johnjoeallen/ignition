@@ -50,6 +50,7 @@ public class AppService {
     private final AppComposeBuilder composeBuilder;
     private final AppHealthProbe health;
     private final AppSecretService secrets;
+    private final AppProjects projects;
 
     /** Zones whose registry login has succeeded since this process started. */
     private final Set<String> loggedIn = ConcurrentHashMap.newKeySet();
@@ -65,7 +66,8 @@ public class AppService {
     public AppService(AppRepository apps, DevDeploymentRepository devApps, ZoneRepository zones,
                       ZoneService zoneService, NodeRepository nodes, DockerCli docker,
                       RenderService render, AppComposeBuilder composeBuilder, AppHealthProbe health,
-                      AppSecretService secrets) {
+                      AppSecretService secrets, AppProjects projects) {
+        this.projects = projects;
         this.apps = apps;
         this.devApps = devApps;
         this.zones = zones;
@@ -117,7 +119,7 @@ public class AppService {
         }
         String repo = (sourceRepo == null || sourceRepo.isBlank()) ? name : sourceRepo;
 
-        String project = "app-" + slug + "-" + name + channel.projectSuffix();
+        String project = projects.forDeploy(slug, name, channel);
         String deployId = DEPLOY_ID.format(Instant.now());
 
         String repoYaml = zoneService.appCompose(slug, repo, ref).orElse(null);
@@ -126,7 +128,8 @@ public class AppService {
         try {
             rendered = composeBuilder.build(slug, name, channel, image, port, repoYaml, repoEnv,
                     secrets.effective(slug, repo, secretScope(channel, name, repo)),
-                    nodes.findById(z.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false));
+                    nodes.findById(z.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false),
+                    project);
         } catch (ComposeSpecException e) {
             log.warn("deploy {}/{} [{}]: compose.yaml rejected — {}", slug, name, channel, e.getMessage());
             throw e;
@@ -150,6 +153,7 @@ public class AppService {
             DevDeployment dev = devApps.findByZoneAndName(slug, name).orElse(null);
             if (dev == null) {
                 dev = new DevDeployment(slug, name, z.node(), image, port, deployId);
+                dev.setProject(project);
             } else {
                 dev.update(z.node(), image, port, deployId);
             }
@@ -158,6 +162,7 @@ public class AppService {
             DeployedApp app = apps.findByZoneAndName(slug, name).orElse(null);
             if (app == null) {
                 app = new DeployedApp(slug, name, z.node(), image, port, deployId);
+                app.setProject(project);
             } else {
                 app.update(z.node(), image, port, deployId);
             }
@@ -190,7 +195,7 @@ public class AppService {
                     + (channel == Channel.DEV ? " has no dev deployment of '" : " has no app '") + name + "'");
         }
         Zone z = zones.find(slug).orElse(null);
-        docker.compose(dockerHost(z), "app-" + slug + "-" + name + channel.projectSuffix(),
+        docker.compose(dockerHost(z), projects.of(slug, name, channel),
                 null, "down", "-v", "--remove-orphans");
         if (channel == Channel.DEV) {
             devApps.deleteByZoneAndName(slug, name);
@@ -361,7 +366,7 @@ public class AppService {
     private void lifecycle(String slug, String name, Channel channel, String verb) {
         Zone z = zones.find(slug).orElse(null);
         String host = dockerHost(z);
-        String project = "app-" + slug + "-" + name + channel.projectSuffix();
+        String project = projects.of(slug, name, channel);
         Path composeFile = render.appComposePath(slug, name, channel);
         boolean start = verb.equals("start");
 
@@ -427,7 +432,7 @@ public class AppService {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             Map<String, CompletableFuture<Boolean>> probes = new HashMap<>();
             for (DeployedApp a : list) {
-                Proj p = snap.get("app-" + slug + "-" + a.name());
+                Proj p = snap.get(a.project() != null ? a.project() : AppProjects.derived(slug, a.name(), Channel.RELEASE));
                 if (p == null || !p.up()) {
                     out.put(a.name(), false);
                 } else if (z == null) {
@@ -458,7 +463,7 @@ public class AppService {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             Map<String, CompletableFuture<Boolean>> probes = new HashMap<>();
             for (DevDeployment d : list) {
-                Proj p = snap.get("app-" + slug + "-" + d.name() + "-dev");
+                Proj p = snap.get(d.project() != null ? d.project() : AppProjects.derived(slug, d.name(), Channel.DEV));
                 if (p == null || !p.up()) {
                     out.put(d.name(), false);
                 } else if (z == null) {
@@ -480,7 +485,7 @@ public class AppService {
         if (snap == null) {
             return flag;
         }
-        Proj p = snap.get("app-" + slug + "-" + name + "-dev");
+        Proj p = snap.get(projects.of(slug, name, Channel.DEV));
         if (p == null || !p.up()) {
             return false;
         }

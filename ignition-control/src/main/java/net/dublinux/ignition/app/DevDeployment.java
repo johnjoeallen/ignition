@@ -52,6 +52,10 @@ public class DevDeployment {
     @Column(name = "idle_stopped", nullable = false)
     private boolean idleStopped;
 
+    /** The compose project this deployment lives under; null = the default for its name. See {@code V20}. */
+    @Column(name = "project")
+    private String project;
+
     protected DevDeployment() {
     }
 
@@ -64,6 +68,8 @@ public class DevDeployment {
         this.deployId = deployId;
     }
 
+    public String project() { return project; }
+    public void setProject(String project) { this.project = project; }
     public String zone() { return zone; }
     public String name() { return name; }
     public String node() { return node; }

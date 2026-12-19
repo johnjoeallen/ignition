@@ -28,11 +28,7 @@ public class WakeService {
     /** {@code <name>.<apps|dev>.<slug>.<base domain>} */
     private static final Pattern HOST = Pattern.compile("^([a-z0-9-]+)\\.(apps|dev)\\.([a-z0-9-]+)\\.(.+)$");
 
-    public record Target(String name, String slug, boolean dev) {
-        String project() {
-            return "app-" + slug + "-" + name + (dev ? "-dev" : "");
-        }
-    }
+    public record Target(String name, String slug, boolean dev, String project) {}
 
     public enum State {
         /** No such app (or zone) at this address. */
@@ -70,7 +66,17 @@ public class WakeService {
         }
         return zones.find(m.group(3))
                 .filter(z -> z.baseDomain().equalsIgnoreCase(m.group(4)))
-                .map(z -> new Target(m.group(1), z.slug(), "dev".equals(m.group(2))));
+                .map(z -> {
+                    boolean dev = "dev".equals(m.group(2));
+                    return new Target(m.group(1), z.slug(), dev, projectOf(z.slug(), m.group(1), dev));
+                });
+    }
+
+    /** A renamed app keeps its old compose project; everything else uses the default name. */
+    private String projectOf(String slug, String name, boolean dev) {
+        String stored = dev ? devApps.findByZoneAndName(slug, name).map(net.dublinux.ignition.app.DevDeployment::project).orElse(null)
+                : apps.findByZoneAndName(slug, name).map(net.dublinux.ignition.app.DeployedApp::project).orElse(null);
+        return stored != null ? stored : "app-" + slug + "-" + name + (dev ? "-dev" : "");
     }
 
     public State state(Target t) {

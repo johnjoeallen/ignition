@@ -38,7 +38,7 @@ class AppServiceLiveStateTest {
         AppService svc = new AppService(apps, mock(DevDeploymentRepository.class),
                 mock(ZoneRepository.class), mock(ZoneService.class), mock(NodeRepository.class),
                 docker, mock(RenderService.class), mock(AppComposeBuilder.class), mock(AppHealthProbe.class),
-                mock(AppSecretService.class));
+                mock(AppSecretService.class), mock(AppProjects.class));
         return svc.liveStates("t");
     }
 
@@ -66,7 +66,7 @@ class AppServiceLiveStateTest {
         AppService svc = new AppService(apps, mock(DevDeploymentRepository.class),
                 mock(ZoneRepository.class), mock(ZoneService.class), mock(NodeRepository.class),
                 docker, mock(RenderService.class), mock(AppComposeBuilder.class), mock(AppHealthProbe.class),
-                mock(AppSecretService.class));
+                mock(AppSecretService.class), mock(AppProjects.class));
         assertEquals(true, svc.liveStates("t").get("up"));
     }
 }
@@ -91,7 +91,7 @@ class AppServiceHealthProbeTest {
         when(probe.up(eq("https://wedged.apps.t.d.test/"), eq(""))).thenReturn(false);
         AppService svc = new AppService(apps, mock(DevDeploymentRepository.class), zones,
                 mock(ZoneService.class), mock(NodeRepository.class), docker,
-                mock(RenderService.class), mock(AppComposeBuilder.class), probe, mock(AppSecretService.class));
+                mock(RenderService.class), mock(AppComposeBuilder.class), probe, mock(AppSecretService.class), mock(AppProjects.class));
 
         Map<String, Boolean> s = svc.liveStates("t");
         assertEquals(true, s.get("ok"), "the label's path is what gets probed");

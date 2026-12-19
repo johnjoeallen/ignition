@@ -55,11 +55,14 @@ public class ZoneConsoleController {
     private final CurrentUser currentUser;
     private final MailService mail;
     private final net.dublinux.ignition.mirror.MirrorService mirror;
+    private final net.dublinux.ignition.app.RenameService renames;
 
     public ZoneConsoleController(ZoneService zones, AppService apps, AppConfigRepository appConfigs,
                                  AppSecretService appSecrets, ZoneAccessService access,
                                  CurrentUser currentUser, MailService mail,
-                                 net.dublinux.ignition.mirror.MirrorService mirror) {
+                                 net.dublinux.ignition.mirror.MirrorService mirror,
+                                 net.dublinux.ignition.app.RenameService renames) {
+        this.renames = renames;
         this.mirror = mirror;
         this.zones = zones;
         this.apps = apps;
@@ -638,6 +641,26 @@ public class ZoneConsoleController {
     private void requireSecretsAdmin(String slug) {
         if (!currentUser.isZoneAdmin(slug)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "only a team admin can manage an app's secrets");
+        }
+    }
+
+    /** Rename a project: repo, app name and URL. Its data (volumes, secrets, settings) stays. Team admins only. */
+    @PostMapping("/teams/{slug}/repos/{repo}/rename")
+    public String renameProject(@PathVariable String slug, @PathVariable String repo,
+                                @RequestParam String newName, @RequestParam(required = false) String confirm) {
+        requireSecretsAdmin(slug);
+        if (!repo.equals(confirm)) {
+            return redirectRepo(slug, repo, "type the current name to confirm the rename");
+        }
+        try {
+            var res = renames.rename(slug, repo, newName);
+            String notes = res.notes().isEmpty() ? "" : " — " + String.join("; ", res.notes());
+            return redirectRepo(slug, res.name(), repo + " is now " + res.name() + notes);
+        } catch (IllegalArgumentException e) {
+            return redirectRepo(slug, repo, "rename failed: " + e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("zone {}: rename of {} failed", slug, repo, e);
+            return redirectRepo(slug, repo, "rename failed: " + e.getMessage());
         }
     }
 

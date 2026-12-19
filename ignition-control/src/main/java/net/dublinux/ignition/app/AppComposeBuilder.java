@@ -106,6 +106,14 @@ public class AppComposeBuilder {
     public String build(String slug, String name, Channel channel,
                         String image, int port, String composeYaml, String envFile,
                         Map<String, String> secrets, boolean internalOnly) {
+        return build(slug, name, channel, image, port, composeYaml, envFile, secrets, internalOnly,
+                "app-" + slug + "-" + name + channel.projectSuffix());
+    }
+
+    /** As above, under an explicit compose project — a renamed app keeps the project its volumes belong to. */
+    public String build(String slug, String name, Channel channel,
+                        String image, int port, String composeYaml, String envFile,
+                        Map<String, String> secrets, boolean internalOnly, String project) {
         Map<String, String> env = parseEnv(envFile);
         env.putAll(secrets);
         Map<String, Object> root = (composeYaml == null || composeYaml.isBlank())
@@ -119,7 +127,6 @@ public class AppComposeBuilder {
         rejectTopLevel(root);
 
         String webName = findWebService(services);
-        String project = "app-" + slug + "-" + name + channel.projectSuffix();
         String host = "%s.%s.%s.%s".formatted(name, channel.subdomain(), slug, props.getBaseDomain());
 
         int webPort = port;

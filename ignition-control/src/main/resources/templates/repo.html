@@ -248,6 +248,26 @@
             <span class="text-body-secondary small">An app with no requests for this long is stopped, not deleted.
               A visit to its address starts it again. Applies to the release and the dev deployment.</span>
           </div>
+          <div class="border-top pt-3 mb-3" th:if="${canManageSecrets}">
+            <form method="post" th:action="@{/teams/{slug}/repos/{repo}/rename(slug=${zoneSlug},repo=${repoName})}"
+                  class="row g-2 align-items-end" th:attr="data-busy=|Renaming ${repoName}…|"
+                  onsubmit="return confirm('Rename this project? Its Forgejo repo, its name and its web addresses change (the old ones stop working). Its data, secrets and settings are kept. Running apps restart briefly.')">
+              <div class="col-auto">
+                <label class="form-label small mb-1">Rename project</label>
+                <input class="form-control form-control-sm" name="newName" required placeholder="new-name"
+                       pattern="[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?" spellcheck="false" autocomplete="off">
+              </div>
+              <div class="col-auto">
+                <input class="form-control form-control-sm" name="confirm" required autocomplete="off"
+                       th:placeholder="|type ${repoName} to confirm|">
+              </div>
+              <div class="col-auto"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil"></i> Rename</button></div>
+            </form>
+            <div class="text-body-secondary small mt-1">Changes the name, the web addresses and the Forgejo repo. Volumes, secrets and
+              settings are kept; PR previews are removed (a push to the PR brings them back). Git URLs keep working through Forgejo's
+              redirect; the old <code>.apps.</code> / <code>.dev.</code> addresses do not. A GitHub mirror keeps pushing to its target — rename
+              that repo on GitHub yourself.</div>
+          </div>
           <div class="border-top pt-3" th:if="${canManageApp}">
             <form method="post" th:action="@{/teams/{slug}/apps/delete(slug=${zoneSlug})}" class="d-inline"
                   th:attr="data-busy=|Deleting ${repoName}…|"

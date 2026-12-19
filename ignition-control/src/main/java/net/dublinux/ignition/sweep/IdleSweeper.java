@@ -92,10 +92,10 @@ public class IdleSweeper {
                 }
             }
             for (DeployedApp a : releases) {
-                sweepOne(z.slug(), a.name(), false, ttlFor(ttls, a.name()), a.activeSince(), dflt, actions);
+                sweepOne(z.slug(), a.name(), a.project(), false, ttlFor(ttls, a.name()), a.activeSince(), dflt, actions);
             }
             for (DevDeployment d : devs) {
-                sweepOne(z.slug(), d.name(), true, ttlFor(ttls, d.name()), d.activeSince(), dflt, actions);
+                sweepOne(z.slug(), d.name(), d.project(), true, ttlFor(ttls, d.name()), d.activeSince(), dflt, actions);
             }
         }
         return actions;
@@ -117,13 +117,13 @@ public class IdleSweeper {
         return m.matches() ? ttlsByApp.get(m.group(1)) : null;
     }
 
-    private void sweepOne(String slug, String name, boolean dev, Integer ttlMinutes,
+    private void sweepOne(String slug, String name, String storedProject, boolean dev, Integer ttlMinutes,
                           Instant activeSince, Duration dflt, List<String> actions) {
         if (ttlMinutes != null && ttlMinutes == 0) {
             return; // never stop
         }
         Duration ttl = ttlMinutes == null ? dflt : Duration.ofMinutes(ttlMinutes);
-        String project = "app-" + slug + "-" + name + (dev ? "-dev" : "");
+        String project = storedProject != null ? storedProject : "app-" + slug + "-" + name + (dev ? "-dev" : "");
         String what = slug + "/" + name + (dev ? " (dev)" : "");
         Instant last = activity.lastActive(project);
         if (activeSince != null && activeSince.isAfter(last)) {

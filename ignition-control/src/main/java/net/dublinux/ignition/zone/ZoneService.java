@@ -113,7 +113,7 @@ public class ZoneService {
         // the running resources' labels, so every container / network / named
         // volume goes even for a multi-service app whose rendered file is gone.
         for (DeployedApp app : apps.findByZone(slug)) {
-            docker.compose(dockerHost, "app-" + slug + "-" + app.name(), null,
+            docker.compose(dockerHost, app.project() != null ? app.project() : "app-" + slug + "-" + app.name(), null,
                     "down", "-v", "--remove-orphans");
             if (!keepState) {
                 apps.deleteByZoneAndName(slug, app.name());
@@ -121,7 +121,7 @@ public class ZoneService {
         }
 
         for (var dev : devApps.findByZoneOrderByName(slug)) {
-            docker.compose(dockerHost, "app-" + slug + "-" + dev.name() + "-dev", null,
+            docker.compose(dockerHost, dev.project() != null ? dev.project() : "app-" + slug + "-" + dev.name() + "-dev", null,
                     "down", "-v", "--remove-orphans");
             if (!keepState) {
                 devApps.deleteByZoneAndName(slug, dev.name());
@@ -1406,7 +1406,7 @@ public class ZoneService {
      * found"). We create on first seed and fall back to {@code PUT} if the
      * name is already there (a re-seed), so this stays idempotent.
      */
-    private void setVar(String slug, String repo, String key, String value) {
+    public void setVar(String slug, String repo, String key, String value) {
         String path = "/repos/" + slug + "/" + repo + "/actions/variables/" + key;
         var res = forgejo.post(slug, path, Map.of("value", value));
         if (res.status() == 409) { // already exists — update it instead
