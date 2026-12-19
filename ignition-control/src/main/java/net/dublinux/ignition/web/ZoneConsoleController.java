@@ -50,6 +50,8 @@ public class ZoneConsoleController {
     private final AppConfigRepository appConfigs;
     private final AppSecretService appSecrets;
     private final ZoneAccessService access;
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ZoneConsoleController.class);
+
     private final CurrentUser currentUser;
     private final MailService mail;
     private final net.dublinux.ignition.mirror.MirrorService mirror;
@@ -577,6 +579,27 @@ public class ZoneConsoleController {
         } catch (IllegalArgumentException e) {
             return redirectRepo(slug, repo, e.getMessage());
         }
+    }
+
+    /**
+     * Show one secret's value to a team admin who asked for it. POST (so it is never a link or a cached page),
+     * one value per call, {@code no-store}, and the log line names who looked — never the value.
+     */
+    @PostMapping(value = "/teams/{slug}/repos/{repo}/secrets/reveal", produces = "application/json")
+    @ResponseBody
+    public org.springframework.http.ResponseEntity<Map<String, String>> revealSecret(
+            @PathVariable String slug, @PathVariable String repo,
+            @RequestParam String scope, @RequestParam String name) {
+        requireSecretsAdmin(slug);
+        SecretScope sc = SecretScope.parse(scope);
+        var value = appSecrets.reveal(slug, repo, sc, name);
+        log.info("zone {}: {} revealed secret {} of {} ({})", slug,
+                currentUser.get().map(u -> u.email()).orElse("?"), name, repo, sc.key());
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.setCacheControl("no-store");
+        return value.map(v -> org.springframework.http.ResponseEntity.ok().headers(headers).body(Map.of("value", v)))
+                .orElseGet(() -> org.springframework.http.ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .headers(headers).body(Map.of("error", "no such secret")));
     }
 
     @PostMapping("/teams/{slug}/repos/{repo}/secrets/delete")

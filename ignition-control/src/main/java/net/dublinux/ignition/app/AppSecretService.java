@@ -13,9 +13,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Write-only app secrets, kept separately for each environment ({@link SecretScope}). The console can list names and when they changed, set
- * and delete them — never read a value back. {@link #forApp} (decrypted) is for
- * the deploy path only. Values are never logged.
+ * App secrets, kept separately for each environment ({@link SecretScope}). The console lists names and when they changed; a team admin
+ * can set, delete and (one at a time, on request, audited) {@link #reveal} a value. {@link #forApp} (decrypted)
+ * is for the deploy path. Values are never logged.
  */
 @Service
 public class AppSecretService {
@@ -77,6 +77,11 @@ public class AppSecretService {
             repo.save(new AppSecret(zone, app, scope, name, enc, by));
         }
         markChanged(zone, app, scope);
+    }
+
+    /** One value, decrypted, for a team admin who asked to see it. The caller logs who asked (never the value). */
+    public Optional<String> reveal(String zone, String app, SecretScope scope, String name) {
+        return repo.findById(new AppSecret.Key(zone, app, scope, name)).map(s -> cipher.decrypt(s.value()));
     }
 
     public void delete(String zone, String app, SecretScope scope, String name) {

@@ -493,8 +493,8 @@
         <p class="text-body-secondary small">Runtime environment variables that stay out of the repo — API keys,
           tokens. Put a value in <b>Shared</b> once and every deployment gets it; add the same name to one
           environment to override it there. Each environment can also have its own, merged into that deployment's web container at deploy time
-          and winning over <code>.env</code>. <b>Write-only:</b> once saved a value can't be read back here, only
-          replaced or deleted.</p>
+          and winning over <code>.env</code>. Values are hidden; a team admin can show one with the eye icon
+          (each look is recorded in the log), or replace or delete it.</p>
         <details th:each="sec : ${secretSections}" class="border rounded mb-2" th:attr="data-secrets=${sec.scope}"
                  th:open="${sec.restart == 'pending' or (param.open != null and param.open[0] == sec.scope)}">
           <summary class="px-3 py-2 d-flex align-items-center gap-2 flex-wrap" style="cursor:pointer">
@@ -509,7 +509,12 @@
               <tbody>
                 <tr th:each="s : ${sec.items}">
                   <td><code th:text="${s.name}">API_KEY</code></td>
-                  <td class="text-body-secondary">••••••••</td>
+                  <td class="text-body-secondary">
+                    <span class="secret-value font-monospace text-break" data-masked="••••••••">••••••••</span>
+                    <button type="button" class="btn btn-sm btn-link py-0 secret-reveal" th:if="${canManageSecrets}"
+                            th:attr="data-url=@{/teams/{slug}/repos/{repo}/secrets/reveal(slug=${zoneSlug},repo=${repoName})},data-scope=${sec.scope},data-name=${s.name}"
+                            title="Show this value (recorded in the log)"><i class="bi bi-eye"></i></button>
+                  </td>
                   <td class="text-body-secondary small"
                       th:text="|${#temporals.format(s.updatedAt, 'd MMM HH:mm')} UTC${s.updatedBy != null ? ' · ' + s.updatedBy : ''}|">1 Jan</td>
                   <td class="text-end">
@@ -587,6 +592,7 @@
     </main>
   </div>
   <script src="/js/md-editor.js"></script>
+  <script src="/js/secret-reveal.js"></script>
   <script th:inline="javascript">
     // Mergeability changes after the page loads (Forgejo is still computing it,
     // or a push lands) — re-check every 30s and flip the Merge buttons.
