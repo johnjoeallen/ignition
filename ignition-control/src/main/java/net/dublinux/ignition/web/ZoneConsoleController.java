@@ -655,7 +655,8 @@ public class ZoneConsoleController {
         try {
             var res = renames.rename(slug, repo, newName);
             String notes = res.notes().isEmpty() ? "" : " — " + String.join("; ", res.notes());
-            return redirectRepo(slug, res.name(), repo + " is now " + res.name() + notes);
+            return redirectRepo(slug, res.name(), res.name().equals(repo) ? notes.substring(notes.isEmpty() ? 0 : 3)
+                    : repo + " is now " + res.name() + notes);
         } catch (IllegalArgumentException e) {
             return redirectRepo(slug, repo, "rename failed: " + e.getMessage());
         } catch (RuntimeException e) {

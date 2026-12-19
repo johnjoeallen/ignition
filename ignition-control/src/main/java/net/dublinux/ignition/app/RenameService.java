@@ -74,6 +74,13 @@ public class RenameService {
      */
     public Result rename(String slug, String old, String candidate) {
         String name = ZoneService.sanitizeAppName(candidate);
+        String shown = candidate == null ? "" : candidate.strip();
+        if (name.equals(old) && !shown.isEmpty() && shown.length() <= 80) {
+            // same key, different wording ("Shellogue" -> "Shellogue Pro" is not this; "shellogue" -> "Shellogue" is):
+            // only the name the console shows changes
+            jdbc.update("update app_config set display_name = ? where zone_slug = ? and name = ?", shown, slug, old);
+            return new Result(old, List.of("the displayed name is now " + shown));
+        }
         String problem = nameProblem(old, name);
         if (problem != null) {
             throw new IllegalArgumentException(problem);
@@ -129,7 +136,9 @@ public class RenameService {
             tx.executeWithoutResult(s -> {
                 jdbc.update("update app set name = ? where zone_slug = ? and name = ?", name, slug, old);
                 jdbc.update("update app_dev set name = ? where zone_slug = ? and name = ?", name, slug, old);
-                jdbc.update("update app_config set name = ? where zone_slug = ? and name = ?", name, slug, old);
+                // the name the console shows follows the rename (what was typed, with its capitals and spaces)
+                jdbc.update("update app_config set name = ?, display_name = case when display_name is null then null else ? end "
+                        + "where zone_slug = ? and name = ?", name, shown.isEmpty() || shown.length() > 80 ? name : shown, slug, old);
                 jdbc.update("update app_secret set app = ? where zone_slug = ? and app = ?", name, slug, old);
                 jdbc.update("update app_secret_change set app = ? where zone_slug = ? and app = ?", name, slug, old);
             });
