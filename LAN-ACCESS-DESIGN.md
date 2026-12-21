@@ -24,16 +24,24 @@ ones, so every app can also be opened locally.
 3. **Certificates through the same ACME DNS-01 flow as today**, as wildcards per
    zone (`*.apps.<slug>.<lan>`, `*.dev.<slug>.<lan>`, `*.<slug>.<lan>`), so no
    CA to run and individual hostnames stay out of certificate logs.
+   **The LAN domain must sit in a DNS zone the ACME DNS login can edit.** Traefik's
+   `le` resolver has one DNS provider login (`acme.env`), and Joker's credentials are
+   per zone. A LAN domain in a different zone (e.g. `.org` when the login covers the
+   `.net`) fails every order with `joker: 401: badauth`, and Traefik quietly serves its
+   default certificate for the LAN names. Put the LAN domain under the same zone as
+   `BASE_DOMAIN`'s credentials, but not under `BASE_DOMAIN` itself (a wildcard at
+   `*.<BASE_DOMAIN>` would otherwise also match it).
 4. **The block is at the controller's Traefik**, in two layers (see below).
 5. **"LAN only" is a yes/no per app**, not a set of named networks. (An earlier
    draft proposed named networks; this replaces it.)
 
 ## Chosen setup (iris)
 
-- `IGN_LAN_DOMAIN=ignition.classesarecode.org`, so the names are
-  `<app>.apps.<slug>.ignition.classesarecode.org` (and `.dev.`), the same shape as
-  the public `*.ignition.classesarecode.net`.
-- One wildcard record at Joker: `*.ignition.classesarecode.org  A  10.0.0.1`. It matches
+- `IGN_LAN_DOMAIN=lan.classesarecode.net`, so the names are
+  `<app>.apps.<slug>.lan.classesarecode.net` (and `.dev.`). It is in the same Joker zone as
+  `BASE_DOMAIN` (`ignition.classesarecode.net`), so the existing credentials issue its
+  certificates. (First tried `ignition.classesarecode.org`: a different zone, so `badauth`.)
+- One wildcard record at Joker: `*.lan.classesarecode.net  A  10.0.0.1`. It matches
   every depth, so zones need no records of their own. Certificates use the existing
   `le` resolver (Joker DNS-01).
 - `IGN_LAN_BIND_ADDR=10.0.0.1`, `IGN_LAN_PORT=443`: the core Traefik publishes the `lan`
