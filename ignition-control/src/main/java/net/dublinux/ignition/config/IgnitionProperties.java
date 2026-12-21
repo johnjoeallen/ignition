@@ -74,6 +74,28 @@ public class IgnitionProperties {
     private final Proxy proxy = new Proxy();
     private final Forgejo forgejo = new Forgejo();
     private final Mirror mirror = new Mirror();
+    private final Lan lan = new Lan();
+
+    /**
+     * A second, real domain whose names answer only on the LAN listener (LAN-ACCESS-DESIGN.md). Blank
+     * domain = the feature is off. The block is the listener (an entrypoint bound to the LAN address);
+     * the CIDR list is defence in depth on that listener.
+     */
+    public static class Lan {
+        private String domain = "";
+        /** Source ranges the LAN listener accepts. */
+        private String cidrs = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
+        /** The Traefik entrypoint bound to the LAN address. */
+        private String entrypoint = "lan";
+
+        public String getDomain() { return domain; }
+        public void setDomain(String v) { this.domain = v == null ? "" : v.strip().toLowerCase(java.util.Locale.ROOT); }
+        public String getCidrs() { return cidrs; }
+        public void setCidrs(String v) { this.cidrs = v == null ? "" : v.strip(); }
+        public String getEntrypoint() { return entrypoint; }
+        public void setEntrypoint(String v) { this.entrypoint = v; }
+        public boolean enabled() { return !domain.isBlank(); }
+    }
 
     /** GitHub push mirror (GITHUB-MIRROR-DESIGN.md). Off until the platform admin turns the feature on. */
     public static class Mirror {
@@ -241,6 +263,7 @@ public class IgnitionProperties {
     public Quotas getQuotas() { return quotas; }
     public Forgejo getForgejo() { return forgejo; }
     public Mirror getMirror() { return mirror; }
+    public Lan getLan() { return lan; }
     public Services getServices() { return services; }
     public Proxy getProxy() { return proxy; }
 

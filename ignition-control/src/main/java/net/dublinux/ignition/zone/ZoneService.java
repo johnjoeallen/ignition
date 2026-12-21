@@ -130,6 +130,7 @@ public class ZoneService {
 
         if (!keepState) {
             traefik.removeZoneRouter(slug);
+            traefik.removeZoneLan(slug);
         }
 
         Path compose = render.zoneCompose(zone);

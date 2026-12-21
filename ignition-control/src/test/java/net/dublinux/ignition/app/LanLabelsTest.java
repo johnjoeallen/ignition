@@ -1,0 +1,103 @@
+package net.dublinux.ignition.app;
+
+import java.util.Map;
+
+import net.dublinux.ignition.config.IgnitionProperties;
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** The router labels for an app that has LAN names (LAN-ACCESS-DESIGN.md). */
+class LanLabelsTest {
+
+    private static AppComposeBuilder builder(String lanDomain) {
+        var p = new IgnitionProperties();
+        p.setBaseDomain("ignition.example");
+        p.getLan().setDomain(lanDomain);
+        return new AppComposeBuilder(p);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> labels(String lanDomain, Channel ch, boolean internalOnly, boolean lanOnly) {
+        String out = builder(lanDomain).build("z", "tokens", ch, "git.z.ignition.example/z/tokens:v1", 8080,
+                null, null, Map.of(), internalOnly, "app-z-tokens" + ch.projectSuffix(), lanOnly);
+        var root = (Map<String, Object>) new Yaml().load(out);
+        var web = (Map<String, Object>) ((Map<String, Object>) root.get("services")).get("web");
+        return (Map<String, Object>) web.get("labels");
+    }
+
+    private static final String P = "traefik.http.routers.app-z-tokens";
+
+    @Test
+    void withNoLanDomainNothingChanges() {
+        var l = labels("", Channel.RELEASE, false, false);
+        assertThat(l.get(P + ".rule")).isEqualTo("Host(`tokens.apps.z.ignition.example`)");
+        assertThat(l.get(P + ".entrypoints")).isEqualTo("websecure");
+        assertThat(l.keySet()).noneMatch(k -> k.contains("_lan"));
+    }
+
+    @Test
+    void anOrdinaryAppKeepsItsPublicRouterAndGainsALanRouterOnTheLanEntrypointOnly() {
+        var l = labels("lan.example", Channel.RELEASE, false, false);
+        assertThat(l.get(P + ".rule")).isEqualTo("Host(`tokens.apps.z.ignition.example`)");
+        assertThat(l.get(P + ".entrypoints")).isEqualTo("websecure");
+        assertThat(l.get(P + "_lan.rule")).isEqualTo("Host(`tokens.apps.z.lan.example`)");
+        assertThat(l.get(P + "_lan.entrypoints")).isEqualTo("lan");
+        assertThat(l.get(P + "_lan.tls.certresolver")).isEqualTo("le");
+        assertThat(l.get(P + "_lan.tls.domains[0].main")).isEqualTo("apps.z.lan.example");
+        assertThat(l.get(P + "_lan.tls.domains[0].sans")).isEqualTo("*.apps.z.lan.example");
+        assertThat((String) l.get(P + "_lan.middlewares")).endsWith(",lan-only@file");
+        assertThat(l.get(P + "_lan.service")).isEqualTo("app-z-tokens");
+    }
+
+    @Test
+    void aLanOnlyAppHasNoPublicRouterAtAll() {
+        var l = labels("lan.example", Channel.RELEASE, false, true);
+        assertThat(l.keySet()).noneMatch(k -> k.startsWith(P + ".rule") || k.startsWith(P + ".entrypoints"));
+        assertThat(l.keySet()).noneMatch(k -> k.startsWith(P + ".tls") || k.startsWith(P + ".middlewares"));
+        assertThat(l.toString()).doesNotContain("tokens.apps.z.ignition.example");
+        assertThat(l.get(P + "_lan.rule")).isEqualTo("Host(`tokens.apps.z.lan.example`)");
+        assertThat(l.get(P + "_lan.entrypoints")).isEqualTo("lan");
+    }
+
+    @Test
+    void theDevHostFollowsTheSamePattern() {
+        var l = labels("lan.example", Channel.DEV, false, true);
+        assertThat(l.get("traefik.http.routers.app-z-tokens-dev_lan.rule")).isEqualTo("Host(`tokens.dev.z.lan.example`)");
+        assertThat(l.get("traefik.http.routers.app-z-tokens-dev_lan.tls.domains[0].main")).isEqualTo("dev.z.lan.example");
+    }
+
+    @Test
+    void behindTheEdgeTheNodeRouterKnowsBothNamesOrOnlyTheLanOne() {
+        var both = labels("lan.example", Channel.RELEASE, true, false);
+        assertThat(both.get(P + ".rule"))
+                .isEqualTo("Host(`tokens.apps.z.ignition.example`) || Host(`tokens.apps.z.lan.example`)");
+        assertThat(both.get(P + ".entrypoints")).isEqualTo("web");
+        assertThat(both.keySet()).noneMatch(k -> k.contains("_lan"));
+
+        var only = labels("lan.example", Channel.RELEASE, true, true);
+        assertThat(only.get(P + ".rule")).isEqualTo("Host(`tokens.apps.z.lan.example`)");
+        assertThat(only.toString()).doesNotContain("ignition.example`");
+    }
+
+    @Test
+    void lanOnlyWithNoLanDomainIsRefusedNotSilentlyPublic() {
+        assertThatThrownBy(() -> labels("", Channel.RELEASE, false, true))
+                .isInstanceOf(ComposeSpecException.class).hasMessageContaining("no LAN domain");
+    }
+
+    @Test
+    void lanRouterNameCanNeverBeAnotherAppsProject() {
+        // app names are [a-z0-9-]; the suffix has an underscore
+        assertThat(AppComposeBuilder.LAN_ROUTER_SUFFIX).contains("_");
+    }
+
+    @Test
+    void aPreviewsSourceRepoIsItsRepo() {
+        assertThat(LanAccess.sourceRepo("tokens-pr-12")).isEqualTo("tokens");
+        assertThat(LanAccess.sourceRepo("tokens")).isEqualTo("tokens");
+        assertThat(LanAccess.sourceRepo("pr-12")).isEqualTo("pr-12");
+    }
+}

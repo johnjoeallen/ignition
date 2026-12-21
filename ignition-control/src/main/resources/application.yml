@@ -55,6 +55,12 @@ ignition:
   preview:
     # how often the PR-preview reaper checks for previews whose PR has closed
     reap-interval: ${IGN_PREVIEW_REAP_INTERVAL:1h}
+  lan:
+    # A second real domain (e.g. classesarecode.org) whose names answer only on the LAN listener.
+    # Blank = no LAN names, and an app cannot be set to LAN only. See LAN-ACCESS-DESIGN.md.
+    domain: ${IGN_LAN_DOMAIN:}
+    cidrs: ${IGN_LAN_CIDRS:10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+    entrypoint: ${IGN_LAN_ENTRYPOINT:lan}
   mirror:
     # GitHub push mirror (GITHUB-MIRROR-DESIGN.md). Off hides every mirror control; on shows the
     # per-team "GitHub" button on the Teams page (platform admin) and the mirror card on each team page.

@@ -51,6 +51,7 @@ public class AppService {
     private final AppHealthProbe health;
     private final AppSecretService secrets;
     private final AppProjects projects;
+    private final LanAccess lan;
 
     /** Zones whose registry login has succeeded since this process started. */
     private final Set<String> loggedIn = ConcurrentHashMap.newKeySet();
@@ -66,8 +67,9 @@ public class AppService {
     public AppService(AppRepository apps, DevDeploymentRepository devApps, ZoneRepository zones,
                       ZoneService zoneService, NodeRepository nodes, DockerCli docker,
                       RenderService render, AppComposeBuilder composeBuilder, AppHealthProbe health,
-                      AppSecretService secrets, AppProjects projects) {
+                      AppSecretService secrets, AppProjects projects, LanAccess lan) {
         this.projects = projects;
+        this.lan = lan;
         this.apps = apps;
         this.devApps = devApps;
         this.zones = zones;
@@ -122,6 +124,7 @@ public class AppService {
         String project = projects.forDeploy(slug, name, channel);
         String deployId = DEPLOY_ID.format(Instant.now());
 
+        boolean lanOnly = lan.lanOnly(slug, repo);
         String repoYaml = zoneService.appCompose(slug, repo, ref).orElse(null);
         String repoEnv = zoneService.appEnv(slug, repo, ref).orElse(null);
         String rendered;
@@ -129,7 +132,7 @@ public class AppService {
             rendered = composeBuilder.build(slug, name, channel, image, port, repoYaml, repoEnv,
                     secrets.effective(slug, repo, secretScope(channel, name, repo)),
                     nodes.findById(z.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false),
-                    project);
+                    project, lanOnly);
         } catch (ComposeSpecException e) {
             log.warn("deploy {}/{} [{}]: compose.yaml rejected — {}", slug, name, channel, e.getMessage());
             throw e;
@@ -170,8 +173,7 @@ public class AppService {
         }
         touch(z);
 
-        return new DeployResult(slug, name, deployId,
-                "https://%s.%s.%s.%s/".formatted(name, channel.subdomain(), slug, z.baseDomain()));
+        return new DeployResult(slug, name, deployId, lan.url(slug, name, channel.subdomain(), z.baseDomain()));
     }
 
     /** {@code POST /undeploy} — release channel. */
@@ -439,7 +441,7 @@ public class AppService {
                     out.put(a.name(), true);
                 } else {
                     probes.put(a.name(), CompletableFuture.supplyAsync(
-                            () -> health.up(a.url(z.baseDomain()), p.healthPath()), pool));
+                            () -> health.up(lan.url(a.zone(), a.name(), "apps", z.baseDomain()), p.healthPath()), pool));
                 }
             }
             probes.forEach((name, f) -> out.put(name, f.join()));
@@ -470,7 +472,7 @@ public class AppService {
                     out.put(d.name(), true);
                 } else {
                     probes.put(d.name(), CompletableFuture.supplyAsync(
-                            () -> health.up(d.url(z.baseDomain()), p.healthPath()), pool));
+                            () -> health.up(lan.url(d.zone(), d.name(), "dev", z.baseDomain()), p.healthPath()), pool));
                 }
             }
             probes.forEach((name, f) -> out.put(name, f.join()));
@@ -490,7 +492,7 @@ public class AppService {
             return false;
         }
         return z == null || devApps.findByZoneAndName(slug, name)
-                .map(d -> health.up(d.url(z.baseDomain()), p.healthPath())).orElse(true);
+                .map(d -> health.up(lan.url(d.zone(), d.name(), "dev", z.baseDomain()), p.healthPath())).orElse(true);
     }
 
     /**

@@ -86,6 +86,12 @@ services:
       - --entrypoints.websecure.http.tls.certresolver=le
       - --entrypoints.websecure.http.tls.domains[0].main=${BASE_DOMAIN:?set BASE_DOMAIN}
       - --entrypoints.websecure.http.tls.domains[0].sans=*.${BASE_DOMAIN}
+      # The LAN listener (LAN-ACCESS-DESIGN.md): the names under IGN_LAN_DOMAIN are routed on this
+      # entrypoint only, and it is published only on IGN_LAN_BIND_ADDR below — so those apps cannot be
+      # reached through the public listener at all. Certificates come from the same `le` resolver
+      # (each LAN router asks for its zone's wildcard).
+      - --entrypoints.lan.address=:8443
+      - --entrypoints.lan.http.tls=true
       - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?set ACME_EMAIL}
       - --certificatesresolvers.le.acme.storage=/acme/acme.json
       - --certificatesresolvers.le.acme.dnschallenge=true
@@ -136,6 +142,9 @@ services:
       # or the public IP) — see docs/exposure.md "Topologies". Default: all.
       - "${IGN_EXPOSE_ADDR:-0.0.0.0}:80:80"
       - "${IGN_EXPOSE_ADDR:-0.0.0.0}:443:443"
+      # LAN listener: bind to the controller's LAN address (e.g. IGN_LAN_BIND_ADDR=10.0.0.1 IGN_LAN_PORT=443).
+      # Unset it stays on loopback, i.e. no LAN names are reachable.
+      - "${IGN_LAN_BIND_ADDR:-127.0.0.1}:${IGN_LAN_PORT:-8443}:8443"
     extra_hosts:
       # so a file-provider router can reach ignition-control on the control host's loopback
       - "host.docker.internal:host-gateway"

@@ -85,7 +85,10 @@ public class AppActivity {
                 router = m.group(1); // the router is the last quoted name@provider on the line
             }
             if (router != null) {
-                seen.add(router);
+                // the LAN router of an app counts as use of the app itself
+                seen.add(router.endsWith(net.dublinux.ignition.app.AppComposeBuilder.LAN_ROUTER_SUFFIX)
+                        ? router.substring(0, router.length() - net.dublinux.ignition.app.AppComposeBuilder.LAN_ROUTER_SUFFIX.length())
+                        : router);
             }
         }
         return seen;

@@ -28,7 +28,8 @@ public class WakeService {
     /** {@code <name>.<apps|dev>.<slug>.<base domain>} */
     private static final Pattern HOST = Pattern.compile("^([a-z0-9-]+)\\.(apps|dev)\\.([a-z0-9-]+)\\.(.+)$");
 
-    public record Target(String name, String slug, boolean dev, String project) {}
+    /** {@code viaLan}: the request named the app under the LAN domain, not the public one. */
+    public record Target(String name, String slug, boolean dev, String project, boolean viaLan) {}
 
     public enum State {
         /** No such app (or zone) at this address. */
@@ -46,9 +47,11 @@ public class WakeService {
     private final ZoneRepository zones;
     private final AppService appService;
     private final Set<String> waking = ConcurrentHashMap.newKeySet();
+    private final net.dublinux.ignition.app.LanAccess lan;
 
     public WakeService(AppRepository apps, DevDeploymentRepository devApps, ZoneRepository zones,
-                       AppService appService) {
+                       AppService appService, net.dublinux.ignition.app.LanAccess lan) {
+        this.lan = lan;
         this.apps = apps;
         this.devApps = devApps;
         this.zones = zones;
@@ -64,11 +67,12 @@ public class WakeService {
         if (!m.matches()) {
             return Optional.empty();
         }
+        boolean viaLan = lan.enabled() && m.group(4).equalsIgnoreCase(lan.domain());
         return zones.find(m.group(3))
-                .filter(z -> z.baseDomain().equalsIgnoreCase(m.group(4)))
+                .filter(z -> viaLan || z.baseDomain().equalsIgnoreCase(m.group(4)))
                 .map(z -> {
                     boolean dev = "dev".equals(m.group(2));
-                    return new Target(m.group(1), z.slug(), dev, projectOf(z.slug(), m.group(1), dev));
+                    return new Target(m.group(1), z.slug(), dev, projectOf(z.slug(), m.group(1), dev), viaLan);
                 });
     }
 
@@ -80,6 +84,11 @@ public class WakeService {
     }
 
     public State state(Target t) {
+        // A LAN-only app has no public address: asked for under the public name it does not exist, and
+        // is never started on that request (an outsider must not be able to wake it).
+        if (!t.viaLan() && lan.lanOnly(t.slug(), t.name())) {
+            return State.UNKNOWN;
+        }
         if (waking.contains(t.project())) {
             return State.WAKING;
         }

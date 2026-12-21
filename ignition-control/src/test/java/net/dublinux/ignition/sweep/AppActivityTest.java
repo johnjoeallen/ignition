@@ -20,4 +20,10 @@ class AppActivityTest {
                 "10.0.0.8 - - [12/Oct/2026:18:03:00 +0000] \"GET / HTTP/1.1\" 200 1 \"https://x@y\" \"a \\\"b\\\"\" 44 \"zone-dragons-forgejo@file\" \"http://forgejo:3000\" 5ms");
         assertEquals(Set.of("app-dragons-cardart", "zone-dragons-forgejo"), AppActivity.routersWithTraffic(log));
     }
+
+    @Test
+    void trafficOnAnAppsLanRouterCountsAsUseOfTheApp() {
+        String log = "10.0.0.7:5 - - [01/Jan/2026:00:00:00 +0000] \"GET / HTTP/2.0\" 200 5 \"-\" \"Mozilla\" 3 \"app-dragons-tokens_lan@docker\" \"http://172.20.0.9:8080\" 2ms";
+        assertEquals(Set.of("app-dragons-tokens"), AppActivity.routersWithTraffic(log));
+    }
 }

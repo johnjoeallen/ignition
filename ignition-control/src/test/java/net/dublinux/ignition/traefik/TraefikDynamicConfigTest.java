@@ -36,4 +36,32 @@ class TraefikDynamicConfigTest {
         assertThat(lb.get("passHostHeader")).isEqualTo(true);
         assertThat(((List<Map<String, Object>>) lb.get("servers")).get(0).get("url")).isEqualTo("http://10.44.0.12:80");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void lanRoutersSitOnlyOnTheLanEntrypointAndCarryTheSourceCheck() {
+        for (boolean edge : new boolean[] {false, true}) {
+            String yaml = TraefikDynamicConfig.zoneLanConfig("triplej", "lan.example", "lan", edge);
+            var http = (Map<String, Object>) ((Map<String, Object>) new Yaml().load(yaml)).get("http");
+            var r = (Map<String, Object>) ((Map<String, Object>) http.get("routers")).get("zone-triplej-lan");
+            assertThat(r.get("entryPoints")).isEqualTo(List.of("lan"));
+            assertThat(r.get("middlewares")).isEqualTo(List.of("lan-only"));
+            assertThat((String) r.get("rule")).contains("[.]triplej[.]lan[.]example$").doesNotContain("ignition");
+            // a zone on the controller's own node answers a stopped app with the wake page; behind the edge it goes on to the node
+            assertThat(r.get("service")).isEqualTo(edge ? "zone-triplej-node" : "ign-control");
+            assertThat(r.get("priority")).isEqualTo(edge ? 100 : 1);
+            var doms = (List<Map<String, Object>>) ((Map<String, Object>) r.get("tls")).get("domains");
+            assertThat(doms).extracting(d -> d.get("main")).containsExactly("apps.triplej.lan.example", "dev.triplej.lan.example");
+            assertThat((List<String>) doms.get(0).get("sans")).containsExactly("*.apps.triplej.lan.example");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void theLanSourceCheckListsTheConfiguredRanges() {
+        var mw = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) new Yaml()
+                .load(TraefikDynamicConfig.lanMiddleware("10.0.0.0/24, 192.168.5.0/24,"))).get("http")).get("middlewares");
+        var allow = (Map<String, Object>) ((Map<String, Object>) mw.get("lan-only")).get("ipAllowList");
+        assertThat((List<String>) allow.get("sourceRange")).containsExactly("10.0.0.0/24", "192.168.5.0/24");
+    }
 }

@@ -35,6 +35,9 @@ public class AppConfig {
     private Boolean repoPublic;
 
     /** GitHub push mirror for this repo — see {@code MirrorService}. Target is {@code owner/repo}. */
+    @Column(name = "lan_only", nullable = false)
+    private boolean lanOnly;
+
     @Column(name = "mirror_enabled", nullable = false)
     private boolean mirrorEnabled;
 
@@ -70,6 +73,9 @@ public class AppConfig {
     public void setRepoPublic(Boolean v) { this.repoPublic = v; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public void setIdleTtlMinutes(Integer minutes) { this.idleTtlMinutes = minutes; }
+
+    public boolean lanOnly() { return lanOnly; }
+    public void setLanOnly(boolean v) { this.lanOnly = v; }
 
     public boolean mirrorEnabled() { return mirrorEnabled; }
     public String mirrorTarget() { return mirrorTarget; }

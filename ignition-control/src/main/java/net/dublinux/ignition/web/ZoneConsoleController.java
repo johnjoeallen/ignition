@@ -57,11 +57,15 @@ public class ZoneConsoleController {
     private final net.dublinux.ignition.mirror.MirrorService mirror;
     private final net.dublinux.ignition.app.RenameService renames;
 
+    private final net.dublinux.ignition.app.LanAccess lan;
+
     public ZoneConsoleController(ZoneService zones, AppService apps, AppConfigRepository appConfigs,
                                  AppSecretService appSecrets, ZoneAccessService access,
                                  CurrentUser currentUser, MailService mail,
                                  net.dublinux.ignition.mirror.MirrorService mirror,
-                                 net.dublinux.ignition.app.RenameService renames) {
+                                 net.dublinux.ignition.app.RenameService renames,
+                                 net.dublinux.ignition.app.LanAccess lan) {
+        this.lan = lan;
         this.renames = renames;
         this.mirror = mirror;
         this.zones = zones;
@@ -140,7 +144,7 @@ public class ZoneConsoleController {
                     return new AppRow(r.name(), displayNames.getOrDefault(r.name(), r.name()), r.description(), shown, d != null,
                             d != null && live.getOrDefault(d.name(), d.running()),
                             d == null ? null : d.image(),
-                            d == null ? null : d.url(zone.baseDomain()),
+                            d == null ? null : lan.url(slug, d.name(), "apps", zone.baseDomain()),
                             d == null ? null : d.deployId(),
                             ttlValue(ttls.get(r.name())), pending);
                 })
@@ -174,7 +178,7 @@ public class ZoneConsoleController {
         java.time.format.DateTimeFormatter at = DateTimeFormatter.ofPattern("d MMM HH:mm")
                 .withZone(java.time.ZoneOffset.UTC);
         model.addAttribute("devs", apps.devDeploymentsForZone(slug).stream()
-                .map(d -> new DevRow(d.name(), d.url(zone.baseDomain()), d.image(),
+                .map(d -> new DevRow(d.name(), lan.url(slug, d.name(), "dev", zone.baseDomain()), d.image(),
                         at.format(d.deployedAt()) + " UTC", devLive.getOrDefault(d.name(), d.running())))
                 .toList());
         model.addAttribute("members", members);
@@ -506,7 +510,14 @@ public class ZoneConsoleController {
         model.addAttribute("releaseDeployed", releaseApp.isPresent());
         model.addAttribute("releaseRunning", releaseApp
                 .map(x -> apps.liveStates(slug).getOrDefault(x.name(), x.running())).orElse(false));
-        model.addAttribute("releaseUrl", releaseApp.map(x -> x.url(releaseBase)).orElse(null));
+        model.addAttribute("releaseUrl", releaseApp.map(x -> lan.url(slug, x.name(), "apps", releaseBase)).orElse(null));
+        model.addAttribute("lanEnabled", lan.enabled());
+        model.addAttribute("lanDomain", lan.domain());
+        model.addAttribute("lanOnly", lan.lanOnlySetting(slug, repo));
+        model.addAttribute("lanReleaseHost", lan.enabled() ? repo + ".apps." + slug + "." + lan.domain() : null);
+        model.addAttribute("lanDevHost", lan.enabled() ? repo + ".dev." + slug + "." + lan.domain() : null);
+        model.addAttribute("publicReleaseHost", repo + ".apps." + slug + "." + releaseBase);
+        model.addAttribute("publicDevHost", repo + ".dev." + slug + "." + releaseBase);
         model.addAttribute("statusUrl", "/teams/" + slug + "/apps/status");
         model.addAttribute("secretSections", List.of(
                 new SecretSection("shared", "Shared — all environments",
@@ -539,7 +550,7 @@ public class ZoneConsoleController {
         model.addAttribute("unreleasedIssues", unreleasedIssues);
         var dev = apps.devDeployment(slug, repo);
         model.addAttribute("devUrl", dev
-                .map(d -> d.url(zones.get(slug).map(Zone::baseDomain).orElse("")))
+                .map(d -> lan.url(slug, d.name(), "dev", zones.get(slug).map(Zone::baseDomain).orElse("")))
                 .orElse(null));
         model.addAttribute("devDeployedAt", dev
                 .map(d -> DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(java.time.ZoneOffset.UTC)
@@ -549,7 +560,7 @@ public class ZoneConsoleController {
         String baseDomain = zones.get(slug).map(Zone::baseDomain).orElse("");
         Map<String, Boolean> previewLive = apps.liveStates(slug);
         model.addAttribute("previews", apps.previewsForApp(slug, repo).stream()
-                .<Map<String, Object>>map(p -> Map.of("name", p.name(), "url", p.url(baseDomain),
+                .<Map<String, Object>>map(p -> Map.of("name", p.name(), "url", lan.url(slug, p.name(), "apps", baseDomain),
                         "number", p.name().substring(p.name().lastIndexOf("-pr-") + 4),
                         "running", previewLive.getOrDefault(p.name(), p.running())))
                 .toList());
@@ -663,6 +674,39 @@ public class ZoneConsoleController {
             log.warn("zone {}: rename of {} failed", slug, repo, e);
             return redirectRepo(slug, repo, "rename failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * Who can reach an app: anywhere (its public name, plus its LAN name when a LAN domain is set) or LAN
+     * only (the LAN name alone — no public router at all). Team admins only. Changes the app's routers, so
+     * whatever is deployed (release, dev, previews) is redeployed to pick it up.
+     */
+    @PostMapping("/teams/{slug}/repos/{repo}/access")
+    public String setAccess(@PathVariable String slug, @PathVariable String repo,
+                            @RequestParam(defaultValue = "false") boolean lanOnly) {
+        requireSecretsAdmin(slug);
+        if (lanOnly && !lan.enabled()) {
+            return redirectRepo(slug, repo, "no LAN domain is configured on this Ignition (ignition.lan.domain)");
+        }
+        AppConfig c = appConfigs.findById(new net.dublinux.ignition.app.DeployedApp.Key(slug, repo))
+                .orElseGet(() -> new AppConfig(slug, repo, null));
+        if (c.lanOnly() == lanOnly) {
+            return redirectRepo(slug, repo, lanOnly ? "already LAN only" : "already reachable from anywhere");
+        }
+        c.setLanOnly(lanOnly);
+        appConfigs.save(c);
+        log.info("zone {}: {} is now {}", slug, repo, lanOnly ? "LAN only" : "reachable from anywhere");
+        try {
+            apps.redeploy(slug, repo, net.dublinux.ignition.app.SecretScope.SHARED);
+        } catch (IllegalArgumentException e) {
+            return redirectRepo(slug, repo, (lanOnly ? "set to LAN only" : "set to reachable from anywhere")
+                    + " — nothing deployed yet, it applies on the next deploy");
+        } catch (RuntimeException e) {
+            log.warn("zone {}: redeploying {} after an access change failed", slug, repo, e);
+            return redirectRepo(slug, repo, "saved, but the redeploy failed: " + e.getMessage() + " — press Redeploy");
+        }
+        return redirectRepo(slug, repo, lanOnly ? "now LAN only — its public address is gone"
+                : "now reachable from anywhere");
     }
 
     @PostMapping("/teams/{slug}/repos/{repo}/description")

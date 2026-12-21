@@ -114,6 +114,21 @@ public class AppComposeBuilder {
     public String build(String slug, String name, Channel channel,
                         String image, int port, String composeYaml, String envFile,
                         Map<String, String> secrets, boolean internalOnly, String project) {
+        return build(slug, name, channel, image, port, composeYaml, envFile, secrets, internalOnly, project, false);
+    }
+
+    /**
+     * As above. With a LAN domain configured every app also answers on
+     * {@code <name>.<apps|dev>.<slug>.<lan domain>}; {@code lanOnly} drops the public host entirely,
+     * so the app has no public router at all (LAN-ACCESS-DESIGN.md).
+     */
+    public String build(String slug, String name, Channel channel,
+                        String image, int port, String composeYaml, String envFile,
+                        Map<String, String> secrets, boolean internalOnly, String project, boolean lanOnly) {
+        var lan = props.getLan();
+        if (lanOnly && !lan.enabled()) {
+            throw new ComposeSpecException("this app is set to LAN only, but no LAN domain is configured (ignition.lan.domain)");
+        }
         Map<String, String> env = parseEnv(envFile);
         env.putAll(secrets);
         Map<String, Object> root = (composeYaml == null || composeYaml.isBlank())
@@ -128,6 +143,8 @@ public class AppComposeBuilder {
 
         String webName = findWebService(services);
         String host = "%s.%s.%s.%s".formatted(name, channel.subdomain(), slug, props.getBaseDomain());
+        String lanHost = lan.enabled()
+                ? "%s.%s.%s.%s".formatted(name, channel.subdomain(), slug, lan.getDomain()) : null;
 
         int webPort = port;
         for (var e : services.entrySet()) {
@@ -156,7 +173,7 @@ public class AppComposeBuilder {
                 }
                 svc.put("image", image);
                 putWebNetworks(svc);
-                putWebLabels(svc, project, host, internalOnly);
+                putWebLabels(svc, project, host, internalOnly, lanHost, lanOnly, channel.subdomain(), slug);
                 Map<String, Object> l = labelsAsMap(svc);
                 l.put("ignition.zone", slug);
                 l.put("ignition.app", name);
@@ -399,16 +416,50 @@ public class AppComposeBuilder {
         root.put("networks", nets);
     }
 
+    /** Appended to the compose project to name an app's LAN router. */
+    public static final String LAN_ROUTER_SUFFIX = "_lan";
+
     // --- labels --------------------------------------------------------
 
-    private void putWebLabels(Map<String, Object> svc, String project, String host, boolean internalOnly) {
+    private void putWebLabels(Map<String, Object> svc, String project, String host, boolean internalOnly,
+                              String lanHost, boolean lanOnly, String sub, String slug) {
         Map<String, Object> labels = labelsAsMap(svc);
         labels.put("traefik.enable", "true");
         labels.put("traefik.docker.network", TRAEFIK_NET);
-        labels.put("traefik.http.routers." + project + ".rule", "Host(`" + host + "`)");
-        labels.put("traefik.http.routers." + project + ".entrypoints", internalOnly ? "web" : "websecure");
-        if (!internalOnly) {
-            labels.put("traefik.http.routers." + project + ".tls", "true");
+        String fresh = project + "-fresh";
+        // "_" can't appear in a project name (app names are [a-z0-9-]), so this can never be another app's router;
+        // AppActivity folds its traffic back into the app, or a LAN-only app would look idle and be stopped.
+        String lanRouter = project + AppComposeBuilder.LAN_ROUTER_SUFFIX;
+        if (internalOnly) {
+            // behind the edge: one plain-HTTP router on the node's own Traefik. The edge decides which
+            // listener a host may arrive on (a LAN host only on the LAN listener), so the node just
+            // has to know both names — a LAN-only app knows only its LAN one.
+            String rule = lanOnly ? "Host(`" + lanHost + "`)"
+                    : lanHost == null ? "Host(`" + host + "`)"
+                    : "Host(`" + host + "`) || Host(`" + lanHost + "`)";
+            labels.put("traefik.http.routers." + project + ".rule", rule);
+            labels.put("traefik.http.routers." + project + ".entrypoints", "web");
+            labels.put("traefik.http.routers." + project + ".middlewares", fresh);
+        } else {
+            if (!lanOnly) {
+                labels.put("traefik.http.routers." + project + ".rule", "Host(`" + host + "`)");
+                labels.put("traefik.http.routers." + project + ".entrypoints", "websecure");
+                labels.put("traefik.http.routers." + project + ".tls", "true");
+                labels.put("traefik.http.routers." + project + ".middlewares", fresh);
+            }
+            if (lanHost != null) {
+                // The LAN router lives only on the LAN entrypoint, which is bound to the LAN address:
+                // that listener is the boundary. The CIDR list is a second check on it.
+                String r = "traefik.http.routers." + lanRouter;
+                labels.put(r + ".rule", "Host(`" + lanHost + "`)");
+                labels.put(r + ".entrypoints", props.getLan().getEntrypoint());
+                labels.put(r + ".tls", "true");
+                labels.put(r + ".tls.certresolver", "le");
+                labels.put(r + ".tls.domains[0].main", sub + "." + slug + "." + props.getLan().getDomain());
+                labels.put(r + ".tls.domains[0].sans", "*." + sub + "." + slug + "." + props.getLan().getDomain());
+                labels.put(r + ".middlewares", fresh + ",lan-only@file");
+                labels.put(r + ".service", project);
+            }
         }
         labels.put("traefik.http.services." + project + ".loadbalancer.server.port", "");
         // A response with a Last-Modified/ETag but no Cache-Control gets cached by browsers on a
@@ -417,10 +468,8 @@ public class AppComposeBuilder {
         // (so nothing wakes the app), and the page's own scripts call an app that isn't there. An
         // already-past Expires makes exactly those responses revalidate on every visit (a cheap 304
         // when nothing changed); responses with an explicit Cache-Control keep theirs, which wins over Expires.
-        String fresh = project + "-fresh";
         labels.put("traefik.http.middlewares." + fresh + ".headers.customresponseheaders.Expires",
                 "Thu, 01 Jan 1970 00:00:00 GMT");
-        labels.put("traefik.http.routers." + project + ".middlewares", fresh);
         // ign-control stamps this on every deployed web container — the per-node
         // Watchtower then rolls it forward on a new image digest (app-compose.tmpl
         // used to carry it).

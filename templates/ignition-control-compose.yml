@@ -107,6 +107,10 @@ services:
       IGN_SWEEP_TTL: ${IGN_SWEEP_TTL:-24h}
       # GitHub push mirror: set true to show the controls (then allow it per team on the Teams page)
       IGN_MIRROR_ENABLED: ${IGN_MIRROR_ENABLED:-false}
+      # LAN-only apps (LAN-ACCESS-DESIGN.md): a second real domain whose names answer only on the LAN
+      # listener (set IGN_LAN_BIND_ADDR for traefik-core-compose.yml too). Blank = off.
+      IGN_LAN_DOMAIN: ${IGN_LAN_DOMAIN:-}
+      IGN_LAN_CIDRS: ${IGN_LAN_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       # Recreate every zone's containers (down + up -d, never -v — no volume
       # is ever touched) once on this startup, so a compose/label/image
       # change reaches zones that are already running. Off by default; set
