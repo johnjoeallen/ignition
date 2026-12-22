@@ -48,7 +48,7 @@ hostname or token. Every task is a console action — there is no CLI.
 | Stop placing new teams on a node | **Nodes → Drain** (then Undrain) |
 | Provision a team | **Provision a team** — a slug; the scheduler places it (or pin a node / label) |
 | See every team and its status | **Teams** table |
-| Move a team to another node | **Teams → move** (the stack is rebuilt empty; the Forgejo volume doesn't follow) |
+| Move a team to another node | **Teams → Move…** (git and app volumes are copied; the old node keeps its copy until you confirm) |
 | Destroy a team | **Teams → destroy** — the stack **and every app it deployed** |
 | Stop a deployed app | **Apps → stop** |
 | Bulk provision / teardown an event | **Roster** — paste a slug list |

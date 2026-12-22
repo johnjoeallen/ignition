@@ -558,8 +558,10 @@ public class TeamMoveService {
                     }
                 });
                 detail(s, human(shown[1] / 1024) + " copied — comparing every file");
-                String a = volumes.fingerprint(slug, from, v.name());
+                // both at once, on their own nodes: the team is down while this runs
+                var original = java.util.concurrent.CompletableFuture.supplyAsync(() -> volumes.fingerprint(slug, from, v.name()), worker);
                 String b = volumes.fingerprint(slug, to, v.name());
+                String a = original.join();
                 if (!a.equals(b)) {
                     throw new IllegalStateException("the copy of " + v.name() + " differs from the original");
                 }
@@ -632,6 +634,7 @@ public class TeamMoveService {
                 return d.running() ? "started" : "left stopped, as it was";
             });
         }
+        lock.unlock(slug);   // everything is in place: a team can deploy a fix for an app that won't answer
         attempt(m, problems, "verify", "Checking the apps answer", () -> {
             List<Deployment> up = deployments(slug).stream().filter(Deployment::running).toList();
             List<String> down = List.of();
@@ -647,7 +650,6 @@ public class TeamMoveService {
             }
             throw new IllegalStateException("not answering: " + String.join(", ", down));
         });
-        lock.unlock(slug);
         set(m, State.MOVED, "on " + m.toNode() + (problems.isEmpty() ? "" : ", with problems — " + String.join("; ", problems))
                 + ". " + m.fromNode() + " still holds everything: check the team works, then confirm");
         log.info("zone {}: moved {} -> {} (copy kept on {}), problems: {}", slug, m.fromNode(), m.toNode(), m.fromNode(), problems);

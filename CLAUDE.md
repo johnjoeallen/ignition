@@ -317,7 +317,13 @@ command's stdout.
   yet.
 - **No `pr-preview.yml` seeding / preview reaper** — Phase 2 of the
   multi-service work (per-PR environments). See task 3-adjacent notes.
-- **`move` rebuilds the zone empty** — the Forgejo data volume doesn't follow.
+- **Moving a team between nodes** (`net.dublinux.ignition.move`, V24) copies git and every app volume cold,
+  compares them, and switches; the old node keeps the whole stopped stack until a platform admin confirms by typing
+  the team's name (`TeamMoveService.confirm` is the only code that deletes it). Any failure before the switch, or a
+  control-plane restart, puts the team back; after it, **Go back** returns to the old node's untouched copy. Never
+  change `zone.node_name` any other way (the column is not updatable through JPA; `MoveStore.switchNode` does it), and
+  run anything that touches a team's containers under `MoveLock`. Not copied: the CI build cache, unnamed volumes
+  (warned about), extended attributes. The team is down for the whole copy. Moving a *project between teams* is not built.
 
 ## Likely next tasks
 
@@ -325,8 +331,7 @@ command's stdout.
    records via the DNS-provider API, and provision seeds the starter repo
    (`deploy.yml` + repo vars/secrets) through the zone's Forgejo API — so a
    zone, and then an app, is usable end to end from one action.
-2. Zone-level quota requests (zone admin asks, platform admin approves) and a
-   `move` that carries the Forgejo data volume.
+2. Zone-level quota requests (zone admin asks, platform admin approves).
 3. **A per-zone services catalogue** — a "Services" section in the console. An
    app's *own* infrastructure (Postgres, Redis, a cache) is declared in that
    app's `compose.yaml`, versioned and owned by the team, and deployed

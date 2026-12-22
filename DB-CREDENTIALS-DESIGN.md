@@ -38,7 +38,7 @@ PostgreSQL is the first type and the only one with decisions made. The later sec
 5. **Removal:** Delete disables the login and ends sessions; dropping the data is a separate, confirmed action.
 6. **Console:** show expiry and last rotation, with a Rotate now button.
 7. **Move:** stop the team's apps, dump each database, restore it on the new node, verify, then start. The old copy stays until verified.
-- Today `move` rebuilds the zone empty; this carries app databases only, not Forgejo or other app volumes.
+- `move` already carries git and app volumes; the node's shared Postgres is not one of them, so it needs this step.
 
 ## MySQL and MariaDB
 - One managed server per node, a database and user per app deployment, and the user required to present a certificate with a given subject.

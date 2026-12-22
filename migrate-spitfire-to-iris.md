@@ -221,8 +221,8 @@ so a redeploy is a pull + run.
 The node's endpoint is `local`, so it keeps working on `iris` unchanged — the
 name is cosmetic. A node's name is its immutable id and can't be edited, and it
 can't be removed while zones are assigned, so either live with the label or,
-during a later window, `prepareMove` every zone to a freshly-registered `iris`
-node (this re-provisions — see Plan B's caveats about Forgejo data).
+during a later window, move every team to a freshly-registered `iris` node with
+**Teams → Move…** (only if that is a different Docker daemon).
 
 ### 11. Decommission `spitfire`
 

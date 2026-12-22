@@ -131,7 +131,7 @@ Admins still see per-node load and can pin a team or move it later.
 - Team compose files can pull any image except a blocklist; no CVE scanning.
 - Single control instance, no HA (acceptable for a sandbox if stated).
 - Dev and PR-preview hosts are public today; default them to corporate-only.
-- Delete wipes app data; `move` rebuilds a zone empty.
+- Delete wipes app data; moving a team between nodes takes it down while its data is copied.
 - Inside a shared org, team separation is Forgejo permissions; an org-owner bot's reach is untested.
 - Forgejo header login is spoofable (tested on 15); SSO into Forgejo must use OIDC.
 - The designed domain-wide session cookie would be sent to team apps; use host-only gateway cookies.

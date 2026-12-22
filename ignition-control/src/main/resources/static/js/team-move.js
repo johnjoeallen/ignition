@@ -90,7 +90,7 @@
       FAILED: '<i class="bi bi-x-circle-fill text-danger"></i>'
     };
     function show(text, kind) {
-      $('mpResult').className = 'alert mt-3 mb-0 alert-' + kind;
+      $('mpResult').className = 'alert mb-0 alert-' + kind;
       $('mpResult').textContent = text;
     }
     function render(p) {

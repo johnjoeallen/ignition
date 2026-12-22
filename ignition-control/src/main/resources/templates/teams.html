@@ -217,8 +217,7 @@
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Hide" title="Hide this panel — the move carries on"></button>
             </div>
             <div class="modal-body">
-              <ul class="list-group" id="mpSteps"></ul>
-              <div id="mpResult" class="alert mt-3 mb-0 d-none" role="status"></div>
+              <div id="mpResult" class="alert mb-0 d-none" role="status"></div>
               <div id="mpConfirm" class="border rounded p-3 mt-3 d-none">
                 <label class="form-label small" for="mpName">When you're sure the team works, type <b id="mpTeam"></b> to delete the copy on
                   <b id="mpKept"></b>. This can't be undone.</label>
@@ -227,6 +226,7 @@
                   <button type="button" class="btn btn-sm btn-danger text-nowrap" id="mpDelete" disabled>Confirm move</button>
                 </div>
               </div>
+              <ul class="list-group mt-3" id="mpSteps"></ul>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-outline-warning d-none" id="mpCancel">Cancel move</button>

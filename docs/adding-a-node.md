@@ -282,8 +282,23 @@ Read these before putting real teams on a second node.
   a peer at registration — you do it in step 4.
 - **`traefik-public` is one flat network** on the node, so an app container can
   reach other zones' Forgejo containers on that node by IP.
-- **`move` rebuilds the zone empty** — the Forgejo data volume doesn't follow it
-  to another node.
+- **Moving a team takes it down** while its volumes are copied and compared. See below.
+
+## Moving a team to another node
+
+**Teams → Move…**, pick the node. Ignition first shows what it would copy and anything in the way; nothing changes
+until you press **Move team**. Then it waits for running CI jobs, stops the team, copies git and every app volume,
+compares every file, starts the team on the new node and checks it answers.
+
+- **If anything fails before the switch**, the team is started again on the old node, untouched.
+- **After the move the old node still holds everything**, stopped. It stays stopped across a reboot, and the node can
+  be powered off meanwhile.
+- **Go back** (in the move's panel) runs the old copy again. Anything pushed or saved since the move stays only in the
+  copy on the new node, which is kept.
+- **Confirm move** deletes the copy that isn't live, after you type the team's name. The node holding it must be on. The
+  team can't be moved again, or that node removed, until you confirm.
+
+Not copied: the CI build cache (it refills) and unnamed volumes (you're warned; name them in `compose.yaml`).
 
 ## Troubleshooting
 
