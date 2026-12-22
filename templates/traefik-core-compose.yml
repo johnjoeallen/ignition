@@ -144,6 +144,17 @@ services:
       - "${IGN_EXPOSE_ADDR:-0.0.0.0}:443:443"
       # LAN listener: bind to the controller's LAN address (e.g. IGN_LAN_BIND_ADDR=10.0.0.1 IGN_LAN_PORT=443).
       # Unset it stays on loopback, i.e. no LAN names are reachable.
+      #
+      # For LAN URLs with no port number (plain https://), publish the LAN listener on host port 443:
+      #   IGN_LAN_BIND_ADDR=<controller LAN address>   e.g. 10.0.0.1
+      #   IGN_LAN_PORT=443
+      #   IGN_EXPOSE_ADDR=<address the public traffic arrives on>   e.g. the WireGuard tunnel 10.44.0.11
+      # IGN_EXPOSE_ADDR must NOT be unset (0.0.0.0) or equal to IGN_LAN_BIND_ADDR: the public
+      # 443 publish above would then collide with the LAN one ("address already in use").
+      # The same variable moves port 80, so anything else holding :80 on the LAN address (e.g. Apache)
+      # is only safe while IGN_EXPOSE_ADDR is a different address. ignition-control also needs
+      # IGN_LAN_DOMAIN (and optionally IGN_LAN_CIDRS) set, or the console hides "Make LAN only".
+      # Recreate the container (down/up, not restart) after changing any of these.
       - "${IGN_LAN_BIND_ADDR:-127.0.0.1}:${IGN_LAN_PORT:-8443}:8443"
     extra_hosts:
       # so a file-provider router can reach ignition-control on the control host's loopback
