@@ -46,6 +46,9 @@
           <b th:text="${#strings.listJoin(sameMachine, ', ')}">team</b>. Use another machine, a mounted disk, or copy the folder elsewhere.</div>
         <div class="small mt-2" th:if="${settings != null}">To restore Ignition's own database elsewhere you also need <code>IGN_SECRET_KEY</code> and
           <code>IGN_USER_SECRET_PEPPER</code>. They are not in the backups: keep a copy somewhere separate.</div>
+        <div class="small mt-2" th:if="${settings != null}">Ignition's own database has no Restore button: it can't replace the database
+          it is running on. Copy its <code>ignition.dump</code> to the controller and run <code>scripts/restore-ignition.sh</code>
+          (see <code>docs/backups.md</code>).</div>
       </form>
 
       <th:block th:if="${settings != null}">
@@ -92,6 +95,7 @@
                 <button type="button" class="btn btn-sm btn-outline-secondary" th:if="${!m.volumes.isEmpty()}" th:disabled="${!teams.contains(m.team)}"
                         th:title="${teams.contains(m.team) ? 'Restore from this backup' : 'create the team ' + m.team + ' first'}"
                         data-bs-toggle="collapse" th:attr="data-bs-target=${'#restore' + sStat.index}">Restore…</button>
+                <span class="small text-body-secondary me-2" th:if="${m.team == '_platform'}">restore with <code>scripts/restore-ignition.sh</code></span>
                 <form method="post" th:action="@{/backups/delete}" class="d-inline"
                       onsubmit="return confirm('Delete this backup? This cannot be undone.')">
                   <input type="hidden" name="dir" th:value="${s.dir}"><button class="btn btn-sm btn-outline-danger">Delete</button></form>
