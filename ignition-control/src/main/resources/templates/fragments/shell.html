@@ -27,6 +27,8 @@
               <i class="bi bi-hdd-stack"></i> Nodes</a>
             <a th:if="${isPlatformAdmin}" class="nav-link" th:classappend="${active == 'routes'} ? ' active'" href="/routes">
               <i class="bi bi-signpost-split"></i> Routes</a>
+            <a th:if="${isPlatformAdmin}" class="nav-link" th:classappend="${active == 'backups'} ? ' active'" href="/backups">
+              <i class="bi bi-archive"></i> Backups</a>
           </nav>
           <div class="px-3 py-2 ign-sidebar-version"
                th:attr="data-version=${buildVersion}" th:text="${'v' + buildVersion + (buildCommit != '' ? ' · ' + buildCommit : '')}">v0.1.0</div>

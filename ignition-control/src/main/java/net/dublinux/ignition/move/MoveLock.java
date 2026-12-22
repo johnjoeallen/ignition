@@ -3,16 +3,14 @@ package net.dublinux.ignition.move;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Keeps everything else off a team's containers while it is being moved. Whatever starts, stops, deploys or
+ * Keeps everything else off a team's containers while it is being moved, backed up or restored. Whatever starts, stops, deploys or
  * recreates them does it inside {@link #enter}, which refuses while the team is locked; {@link #lock} first
  * waits for the ones already under way. The move itself runs inside {@link #asOwner}.
  *
@@ -24,8 +22,8 @@ public class MoveLock {
 
     /** Another operation was refused because the team is moving. */
     public static class TeamIsMoving extends IllegalStateException {
-        TeamIsMoving(String slug) {
-            super(slug + " is being moved to another node — try again when the move has finished");
+        TeamIsMoving(String slug, String who) {
+            super(slug + " is being " + who + " — try again when that has finished");
         }
     }
 
@@ -34,7 +32,12 @@ public class MoveLock {
     }
 
     private final JdbcTemplate jdbc;
-    private final Set<String> locked = new HashSet<>();
+    /** Who holds the lock, also worded for "is being …". */
+    public static final String MOVE = "moved to another node";
+    public static final String BACKUP = "backed up or restored";
+
+    /** Team to holder. */
+    private final Map<String, String> locked = new HashMap<>();
     private final Map<String, Integer> busy = new HashMap<>();
     private final ThreadLocal<String> owner = new ThreadLocal<>();
 
@@ -43,7 +46,8 @@ public class MoveLock {
         if (jdbc != null) {
             String states = Arrays.stream(TeamMove.State.values()).filter(TeamMove.State::locks)
                     .map(s -> "'" + s.name() + "'").collect(Collectors.joining(","));
-            locked.addAll(jdbc.queryForList("select zone_slug from team_move where state in (" + states + ")", String.class));
+            jdbc.queryForList("select zone_slug from team_move where state in (" + states + ")", String.class)
+                    .forEach(z -> locked.put(z, MOVE));
         }
     }
 
@@ -56,8 +60,8 @@ public class MoveLock {
         if (slug.equals(owner.get())) {
             return () -> { };
         }
-        if (locked.contains(slug)) {
-            throw new TeamIsMoving(slug);
+        if (locked.containsKey(slug)) {
+            throw new TeamIsMoving(slug, locked.get(slug));
         }
         busy.merge(slug, 1, Integer::sum);
         return () -> leave(slug);
@@ -69,32 +73,38 @@ public class MoveLock {
     }
 
     public synchronized boolean locked(String slug) {
-        return locked.contains(slug);
+        return locked.containsKey(slug);
     }
 
-    /** Refuses new operations and waits for running ones. False (and not locked) if they don't finish in time. */
-    public synchronized boolean lock(String slug, Duration max) {
-        locked.add(slug);
+    /**
+     * Refuses new operations and waits for running ones, and for another holder. False (and not locked by this
+     * caller) if they don't finish in time. Taking a lock {@code who} already holds succeeds: a restart takes it back.
+     */
+    public synchronized boolean lock(String slug, String who, Duration max) {
         long deadline = System.nanoTime() + max.toNanos();
-        while (busy.containsKey(slug)) {
-            long left = (deadline - System.nanoTime()) / 1_000_000;
-            if (left <= 0) {
-                locked.remove(slug);
-                return false;
+        while (true) {
+            boolean free = locked.putIfAbsent(slug, who) == null || who.equals(locked.get(slug));
+            if (free && !busy.containsKey(slug)) {
+                return true;
             }
+            long left = (deadline - System.nanoTime()) / 1_000_000;
             try {
-                wait(left);
+                if (left > 0) {
+                    wait(left);
+                    continue;
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                locked.remove(slug);
-                return false;
             }
+            unlock(slug, who);
+            return false;
         }
-        return true;
     }
 
-    public synchronized void unlock(String slug) {
-        locked.remove(slug);
+    /** Does nothing if someone else holds it. */
+    public synchronized void unlock(String slug, String who) {
+        locked.remove(slug, who);
+        notifyAll();
     }
 
     public void asOwner(String slug, Runnable work) {

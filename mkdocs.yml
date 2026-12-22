@@ -69,4 +69,5 @@ nav:
   - Network diagram: network-diagram.md
   - Operating an Event: operating-an-event.md
   - Adding a node: adding-a-node.md
+  - Backups: backups.md
   - End to End (demo walkthrough): end-to-end.md

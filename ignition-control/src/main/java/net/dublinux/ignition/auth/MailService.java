@@ -101,6 +101,16 @@ public class MailService {
                 """);
     }
 
+    public void sendBackupProblems(String email, java.util.List<String> problems) {
+        send(email, "Ignition backup problem", """
+                The nightly backup had problems:
+
+                - %s
+
+                Details: %s/backups
+                """.formatted(String.join("\n- ", problems), props.getPublicUrl().replaceAll("/+$", "")));
+    }
+
     private void send(String to, String subject, String body) {
         SimpleMailMessage msg = new SimpleMailMessage();
         msg.setFrom(smtp.getFrom());

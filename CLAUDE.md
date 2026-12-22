@@ -324,6 +324,12 @@ command's stdout.
   change `zone.node_name` any other way (the column is not updatable through JPA; `MoveStore.switchNode` does it), and
   run anything that touches a team's containers under `MoveLock`. Not copied: the CI build cache, unnamed volumes
   (warned about), extended attributes. The team is down for the whole copy. Moving a *project between teams* is not built.
+- **Backups** (`net.dublinux.ignition.backup`, V25, `docs/backups.md`): the Backups page writes each team (git, every app
+  volume, encrypted credentials, app compose files) and Ignition's own `pg_dump` to a folder on a chosen node. The folder,
+  not the database, is the list of backups. Volumes are read cold, one app at a time; a backup counts only after it was
+  unpacked and compared; a restore first takes a `before-restore` backup and returns to it on failure. Shares
+  `MoveLock` / `TeamStack` / `VolumeCopier` with moves. Not built: encryption, live (`pg_dump`-style) app backups, copying
+  off the node, restore by a team itself.
 
 ## Likely next tasks
 
@@ -497,7 +503,6 @@ command's stdout.
 
 **Potential requirements (recorded, not scoped or decided).** A corporate
 deployment may need a single shared Forgejo or an external Git service
-(GitLab, GitHub, Bitbucket) instead of one Forgejo per zone, and a backup and
-restore mechanism. See [POTENTIAL-REQUIREMENTS.md](POTENTIAL-REQUIREMENTS.md);
+(GitLab, GitHub, Bitbucket) instead of one Forgejo per zone. See [POTENTIAL-REQUIREMENTS.md](POTENTIAL-REQUIREMENTS.md);
 don't treat them as planned work until they are moved into this list or the
 roadmap.

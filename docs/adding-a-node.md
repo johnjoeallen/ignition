@@ -286,6 +286,8 @@ Read these before putting real teams on a second node.
 
 ## Moving a team to another node
 
+Take a [backup](backups.md) first; the check warns if there is none from the last 24 hours.
+
 **Teams → Move…**, pick the node. Ignition first shows what it would copy and anything in the way; nothing changes
 until you press **Move team**. Then it waits for running CI jobs, stops the team, copies git and every app volume,
 compares every file, starts the team on the new node and checks it answers.

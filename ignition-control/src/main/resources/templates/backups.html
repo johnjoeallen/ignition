@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/head :: head('Ignition · backups')}"></head>
+<body>
+  <div th:replace="~{fragments/shell :: shell('backups', ~{::main})}">
+    <main>
+      <h1 class="h4 page-title"><i class="bi bi-archive"></i> Backups</h1>
+      <p class="text-body-secondary small">A team's backup holds its git, its container images and every app volume. Each app is
+        stopped only while its own data is copied, then the copy is unpacked again and compared before it counts.</p>
+      <div class="alert alert-info py-2 small" th:if="${param.m != null}" th:text="${param.m[0]}">ok</div>
+
+      <form method="post" th:action="@{/backups/settings}" class="card card-body mb-3">
+        <div class="row g-2 align-items-end">
+          <div class="col-md-3">
+            <label class="form-label small mb-1" for="bkNode">node</label>
+            <select class="form-select form-select-sm" name="node" id="bkNode" required>
+              <option th:each="n : ${nodes}" th:value="${n.name}" th:text="${n.name}" th:selected="${settings != null and settings.node == n.name}">node</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small mb-1" for="bkPath">folder on that node (must exist)</label>
+            <input class="form-control form-control-sm" name="path" id="bkPath" required placeholder="/srv/ignition-backups" th:value="${settings?.path}">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small mb-1" for="bkAt">nightly at (<span th:text="${serverZone}">UTC</span>)</label>
+            <input class="form-control form-control-sm" type="time" name="nightlyAt" id="bkAt" th:value="${settings?.nightlyAt}">
+          </div>
+          <div class="col-md-1">
+            <label class="form-label small mb-1" for="bkKeep">keep</label>
+            <input class="form-control form-control-sm" type="number" min="1" max="365" name="keep" id="bkKeep" th:value="${settings == null ? 7 : settings.keep}">
+          </div>
+          <div class="col-md-2"><button class="btn btn-accent btn-sm">Save</button></div>
+        </div>
+        <div class="small text-body-secondary mt-2">Leave the time empty for no nightly backup. Only nightly backups are ever deleted
+          automatically. Backups are not encrypted: they hold the teams' code and data.</div>
+        <div class="alert alert-warning small py-2 mt-2 mb-0" th:if="${sameMachine != null and !sameMachine.isEmpty()}">
+          These teams run on the machine that holds the backups, so losing it could lose both:
+          <b th:text="${#strings.listJoin(sameMachine, ', ')}">team</b>. Use another machine, a mounted disk, or copy the folder elsewhere.</div>
+        <div class="small mt-2" th:if="${settings != null}">To restore Ignition's own database elsewhere you also need <code>IGN_SECRET_KEY</code> and
+          <code>IGN_USER_SECRET_PEPPER</code>. They are not in the backups: keep a copy somewhere separate.</div>
+      </form>
+
+      <th:block th:if="${settings != null}">
+      <form method="post" th:action="@{/backups/run}" class="d-flex gap-2 mb-3">
+        <select class="form-select form-select-sm w-auto" name="team" aria-label="What to back up">
+          <option value="">Everything</option>
+          <option th:each="t : ${teams}" th:value="${t}" th:text="${t}">team</option>
+          <option value="_platform">Ignition's own database</option>
+        </select>
+        <button class="btn btn-accent btn-sm"><i class="bi bi-archive"></i> Back up now</button>
+      </form>
+
+      <h2 class="h6">Activity</h2>
+      <div class="table-card mb-4">
+        <table class="table mb-0">
+          <thead><tr><th>started</th><th>what</th><th>state</th><th></th></tr></thead>
+          <tbody>
+            <tr th:each="r : ${runs}" th:attr="data-run=${r.id}, data-active=${r.state.active()}">
+              <td class="small text-nowrap" th:text="${#temporals.format(r.startedAt.atZone(T(java.time.ZoneId).systemDefault()), 'd MMM HH:mm')}">1 Jan 02:00</td>
+              <td class="text-nowrap"><span th:text="${r.platform() ? 'Ignition database' : r.slug}">team</span>
+                <span class="small text-body-secondary" th:text="${r.op.name() == 'RESTORE' ? 'restore' : r.kind + ' backup'}">backup</span></td>
+              <td><span class="badge" data-state th:classappend="${r.state.name() == 'DONE' ? 'text-bg-success' : (r.state.active() ? 'text-bg-primary' : 'text-bg-danger')}"
+                    th:text="${r.state.name().toLowerCase()}">done</span> <span class="small" data-message th:text="${r.message}">message</span></td>
+              <td class="text-end"><form method="post" th:if="${r.state.name() == 'ATTENTION'}" th:action="@{'/backups/runs/' + ${r.id} + '/retry'}">
+                <button class="btn btn-sm btn-outline-warning">Try again</button></form></td>
+            </tr>
+            <tr th:if="${runs.isEmpty()}"><td colspan="4" class="text-body-secondary small">Nothing yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="h6">Stored backups</h2>
+      <div class="alert alert-danger small" th:if="${storedError != null}" th:text="${storedError}">error</div>
+      <div class="table-card" th:if="${stored != null}">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>backup</th><th>contents</th><th>size</th><th></th></tr></thead>
+          <tbody>
+            <tr th:each="s : ${stored}" th:with="m=${s.manifest}">
+              <td><b th:text="${m.team == '_platform' ? 'Ignition database' : m.team}">team</b> <span class="small text-body-secondary" th:text="${m.kind}">nightly</span>
+                <div class="small text-body-secondary"><code th:text="${s.dir}">dir</code></div></td>
+              <td class="small" th:text="${m.volumes.isEmpty() ? 'database dump' : m.volumes.size() + ' volumes from ' + m.node}">3 volumes</td>
+              <td class="small text-nowrap" th:text="${T(net.dublinux.ignition.backup.BackupService).human(m.storedBytes / 1024)}">1 GB</td>
+              <td class="text-end text-nowrap">
+                <button type="button" class="btn btn-sm btn-outline-secondary" th:if="${!m.volumes.isEmpty()}" th:disabled="${!teams.contains(m.team)}"
+                        th:title="${teams.contains(m.team) ? 'Restore from this backup' : 'create the team ' + m.team + ' first'}"
+                        data-bs-toggle="collapse" th:attr="data-bs-target=${'#restore' + sStat.index}">Restore…</button>
+                <form method="post" th:action="@{/backups/delete}" class="d-inline"
+                      onsubmit="return confirm('Delete this backup? This cannot be undone.')">
+                  <input type="hidden" name="dir" th:value="${s.dir}"><button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                <form method="post" th:if="${!m.volumes.isEmpty()}" th:action="@{/backups/restore}" class="collapse text-start mt-2 p-3 border rounded text-wrap" th:id="${'restore' + sStat.index}">
+                  <input type="hidden" name="dir" th:value="${s.dir}">
+                  <p class="small mb-2">Replaces what the team has now with this backup. What is there now is backed up first, and put back
+                    if the restore fails. The parts you choose are down meanwhile.</p>
+                  <label class="d-block small" th:each="v : ${m.volumes}"><input type="checkbox" name="volume" th:value="${v.name}">
+                    <span th:text="${v.name == 'zone-' + m.team + '-forgejo-data' ? 'Git and container images' : (v.name == 'zone-' + m.team + '-runner-data' ? 'CI runner registration' : v.name)}">volume</span>
+                    <span class="text-body-secondary" th:text="${T(net.dublinux.ignition.backup.BackupService).human(v.kb)}">1 MB</span></label>
+                  <label class="form-label small mt-2 mb-1" th:for="${'rn' + sStat.index}">Type <b th:text="${m.team}">team</b> to restore</label>
+                  <div class="d-flex gap-2"><input class="form-control form-control-sm" name="name" th:id="${'rn' + sStat.index}" autocomplete="off" required th:pattern="${m.team}">
+                    <button class="btn btn-sm btn-danger">Restore</button></div>
+                </form>
+              </td>
+            </tr>
+            <tr th:if="${stored.isEmpty()}"><td colspan="4" class="text-body-secondary small">No backups yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </th:block>
+      <script src="/js/backups.js"></script>
+    </main>
+  </div>
+</body>
+</html>

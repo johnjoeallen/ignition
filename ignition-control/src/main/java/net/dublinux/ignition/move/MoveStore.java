@@ -53,6 +53,11 @@ public class MoveStore {
         });
     }
 
+    public boolean backedUpSince(String slug, java.time.Instant since) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("select exists (select 1 from backup_run where zone_slug = ? and op = 'BACKUP'"
+                + " and state = 'DONE' and finished_at > ?)", Boolean.class, slug, java.sql.Timestamp.from(since)));
+    }
+
     public List<TeamMoveStep> steps(UUID move) {
         return steps.findByMoveIdOrderBySeq(move);
     }

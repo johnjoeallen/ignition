@@ -4,7 +4,6 @@ import static net.dublinux.ignition.move.VolumeCopier.must;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,10 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import net.dublinux.ignition.app.AppProjects;
 import net.dublinux.ignition.app.AppRepository;
 import net.dublinux.ignition.app.AppService;
 import net.dublinux.ignition.app.Channel;
@@ -26,6 +23,8 @@ import net.dublinux.ignition.app.DevDeploymentRepository;
 import net.dublinux.ignition.docker.DockerCli;
 import net.dublinux.ignition.forgejo.ForgejoClient;
 import net.dublinux.ignition.move.TeamMove.State;
+import net.dublinux.ignition.move.TeamStack.Container;
+import net.dublinux.ignition.move.TeamStack.Deployment;
 import net.dublinux.ignition.move.VolumeCopier.Volume;
 import net.dublinux.ignition.node.Node;
 import net.dublinux.ignition.node.NodeRepository;
@@ -58,7 +57,6 @@ import org.springframework.stereotype.Service;
 public class TeamMoveService {
 
     private static final Logger log = LoggerFactory.getLogger(TeamMoveService.class);
-    private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
     private static final Pattern ANONYMOUS = Pattern.compile("[0-9a-f]{64}");
     static final String DIND_IMAGE = "docker:27-dind";   // as in zone-compose.yml.tmpl
 
@@ -77,6 +75,7 @@ public class TeamMoveService {
     private final ForgejoUpgradeService upgrades;
     private final ProvisioningService provisioning;
     private final QuotaService quotas;
+    private final TeamStack stack;
 
     private final ExecutorService worker = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "team-move");
@@ -93,7 +92,9 @@ public class TeamMoveService {
     public TeamMoveService(MoveStore store, MoveLock lock, VolumeCopier volumes, DockerCli docker, ZoneRepository zones,
                            NodeRepository nodes, AppRepository apps, DevDeploymentRepository devApps, AppService appService,
                            RenderService render, TraefikDynamicConfig traefik, ForgejoClient forgejo,
-                           ForgejoUpgradeService upgrades, ProvisioningService provisioning, QuotaService quotas) {
+                           ForgejoUpgradeService upgrades, ProvisioningService provisioning, QuotaService quotas,
+                           TeamStack stack) {
+        this.stack = stack;
         this.store = store;
         this.lock = lock;
         this.volumes = volumes;
@@ -109,82 +110,6 @@ public class TeamMoveService {
         this.upgrades = upgrades;
         this.provisioning = provisioning;
         this.quotas = quotas;
-    }
-
-    // --- what belongs to a team -----------------------------------------------------------------
-
-    record Container(String id, String name, String project, boolean running) {}
-
-    /** One release, dev or preview deployment. */
-    private record Deployment(String name, Channel channel, String project, boolean running) {
-        String label() {
-            return name + (channel == Channel.DEV ? " (dev)" : "");
-        }
-    }
-
-    private List<Deployment> deployments(String slug) {
-        List<Deployment> out = new ArrayList<>();
-        apps.findByZone(slug).forEach(a -> out.add(new Deployment(a.name(), Channel.RELEASE,
-                a.project() != null ? a.project() : AppProjects.derived(slug, a.name(), Channel.RELEASE), a.running())));
-        devApps.findByZoneOrderByName(slug).forEach(d -> out.add(new Deployment(d.name(), Channel.DEV,
-                d.project() != null ? d.project() : AppProjects.derived(slug, d.name(), Channel.DEV), d.running())));
-        return out;
-    }
-
-    /**
-     * Which team a compose project belongs to, or null. A deployment's recorded project wins; otherwise it is read
-     * from the name, longest team name first — {@code app-red-fox-web} is team {@code red-fox}'s, not {@code red}'s.
-     */
-    static String ownerOf(String project, Collection<String> slugs, Map<String, String> recorded) {
-        String known = recorded.get(project);
-        if (known != null) {
-            return known;
-        }
-        String best = null;
-        for (String s : slugs) {
-            if ((project.equals("zone-" + s) || project.startsWith("app-" + s + "-"))
-                    && (best == null || s.length() > best.length())) {
-                best = s;
-            }
-        }
-        return best;
-    }
-
-    private java.util.function.Predicate<String> ownedBy(String slug) {
-        List<String> slugs = zones.findAll().stream().map(Zone::slug).toList();
-        Map<String, String> recorded = new HashMap<>();
-        for (String s : slugs) {
-            deployments(s).forEach(d -> recorded.put(d.project(), s));
-        }
-        return project -> slug.equals(ownerOf(project, slugs, recorded));
-    }
-
-    private List<Container> containers(String slug, String host) {
-        var mine = ownedBy(slug);
-        var r = docker.docker(host, List.of("ps", "-a", "--no-trunc", "--filter", "label=com.docker.compose.project",
-                "--format", "{{.ID}}\t{{.Names}}\t{{.Label \"com.docker.compose.project\"}}\t{{.State}}"));
-        must(r, "listing containers");
-        List<Container> out = new ArrayList<>();
-        for (String line : r.stdout().split("\n")) {
-            String[] f = line.split("\t");
-            if (f.length == 4 && mine.test(f[2])) {
-                String state = f[3].strip();
-                out.add(new Container(f[0], f[1], f[2], state.equals("running") || state.equals("restarting") || state.equals("paused")));
-            }
-        }
-        return out;
-    }
-
-    /** The team's volumes on a node, the CI build cache left out. */
-    private List<Volume> teamVolumes(String slug, String host) {
-        var mine = ownedBy(slug);
-        return volumes.composeVolumes(host).stream()
-                .filter(v -> mine.test(v.project()) && !v.name().equals(cacheVolume(slug)))
-                .sorted(java.util.Comparator.comparing(Volume::name)).toList();
-    }
-
-    private static String cacheVolume(String slug) {
-        return "zone-" + slug + "-dind-data";
     }
 
     // --- before the move ------------------------------------------------------------------------
@@ -205,7 +130,7 @@ public class TeamMoveService {
         List<VolumeView> views = new ArrayList<>();
         String total = "";
         String free = "";
-        List<Deployment> all = deployments(slug);
+        List<Deployment> all = stack.deployments(slug);
         settledProblem(slug).ifPresent(blockers::add);
         if (from.name().equals(to.name())) {
             blockers.add(slug + " is already on " + to.name());
@@ -232,11 +157,11 @@ public class TeamMoveService {
             volumes.prepare(from.dockerHost());
             volumes.prepare(to.dockerHost());
 
-            List<Container> here = containers(slug, from.dockerHost());
+            List<Container> here = stack.containers(slug, from.dockerHost());
             if (here.stream().noneMatch(c -> c.running() && c.name().equals("zone-" + slug + "-forgejo"))) {
                 blockers.add("the team's Forgejo isn't running on " + from.name());
             }
-            List<Volume> mine = teamVolumes(slug, from.dockerHost());
+            List<Volume> mine = stack.teamVolumes(slug, from.dockerHost());
             if (mine.stream().noneMatch(v -> v.name().equals("zone-" + slug + "-forgejo-data"))) {
                 blockers.add("the team's git volume wasn't found on " + from.name());
             }
@@ -244,10 +169,10 @@ public class TeamMoveService {
                     blockers.add("volume " + v.name() + " uses a driver or options Ignition can't copy"));
             mountProblems(from.dockerHost(), here, mine, slug, blockers, warnings);
 
-            List<Container> there = containers(slug, to.dockerHost());
-            List<String> already = new ArrayList<>(teamVolumes(slug, to.dockerHost()).stream().map(Volume::name).toList());
-            if (volumes.exists(to.dockerHost(), cacheVolume(slug))) {
-                already.add(cacheVolume(slug));
+            List<Container> there = stack.containers(slug, to.dockerHost());
+            List<String> already = new ArrayList<>(stack.teamVolumes(slug, to.dockerHost()).stream().map(Volume::name).toList());
+            if (volumes.exists(to.dockerHost(), TeamStack.cacheVolume(slug))) {
+                already.add(TeamStack.cacheVolume(slug));
             }
             if (!there.isEmpty() || !already.isEmpty()) {
                 blockers.add(to.name() + " already has containers or volumes for " + slug + ", which are never overwritten: "
@@ -255,13 +180,13 @@ public class TeamMoveService {
             }
 
             Map<String, Long> sizes = volumes.sizesKb(from.dockerHost(), mine.stream().map(Volume::name).toList());
-            mine.forEach(v -> views.add(new VolumeView(v.name(), human(sizes.get(v.name())))));
+            mine.forEach(v -> views.add(new VolumeView(v.name(), VolumeCopier.human(sizes.get(v.name())))));
             long sum = sizes.values().stream().mapToLong(Long::longValue).sum();
             long room = volumes.freeKb(to.dockerHost());
-            total = human(sum);
-            free = human(room);
+            total = VolumeCopier.human(sum);
+            free = VolumeCopier.human(room);
             if (room < sum + sum / 5 + 5L * 1024 * 1024) {   // a fifth spare, and 5 GB for images
-                blockers.add("not enough disk on " + to.name() + ": " + human(sum) + " to copy, " + human(room) + " free");
+                blockers.add("not enough disk on " + to.name() + ": " + VolumeCopier.human(sum) + " to copy, " + VolumeCopier.human(room) + " free");
             }
         } catch (RuntimeException e) {
             blockers.add(e.getMessage());
@@ -270,6 +195,9 @@ public class TeamMoveService {
             if (!appService.canRehome(slug, d.name(), d.channel())) {
                 blockers.add(d.label() + " has no saved compose file to bring it up from — redeploy or delete it first");
             }
+        }
+        if (!store.backedUpSince(slug, java.time.Instant.now().minus(Duration.ofDays(1)))) {
+            warnings.add("there is no backup of " + slug + " from the last 24 hours — take one on the Backups page first");
         }
         double cpus = limits.stackCpus();
         for (Zone z : zones.findAll()) {
@@ -291,7 +219,7 @@ public class TeamMoveService {
             return;
         }
         Set<String> known = new java.util.HashSet<>(mine.stream().map(Volume::name).toList());
-        known.add(cacheVolume(slug));
+        known.add(TeamStack.cacheVolume(slug));
         List<String> args = new ArrayList<>(List.of("inspect", "-f",
                 "{{$c := .Name}}{{range .Mounts}}{{$c}}\t{{.Type}}\t{{.Name}}\t{{.Destination}}\n{{end}}"));
         here.forEach(c -> args.add(c.id()));
@@ -397,23 +325,23 @@ public class TeamMoveService {
                 if (!waitUntilIdle(m, wait, deadline)) {
                     return;   // cancelled
                 }
-                if (!lock.lock(slug, Duration.ofMinutes(15))) {
+                if (!lock.lock(slug, MoveLock.MOVE, Duration.ofMinutes(15))) {
                     throw new NothingChanged("a deploy or another operation on the team didn't finish");
                 }
                 locked = true;
                 if (claim(m)) {
-                    if (jobsRunning(slug, host(m.fromNode())) == 0) {
+                    if (stack.jobsRunning(slug, host(m.fromNode())) == 0) {
                         break;
                     }
                     set(m, State.WAITING_FOR_JOBS, "waiting for the team's CI jobs to finish");   // one slipped in
                 }
-                lock.unlock(slug);
+                lock.unlock(slug, MoveLock.MOVE);
                 locked = false;
             }
             end(wait, TeamMoveStep.State.DONE, "no CI jobs running");
         } catch (Throwable t) {
             if (locked) {
-                lock.unlock(slug);
+                lock.unlock(slug, MoveLock.MOVE);
             }
             log.info("zone {}: move to {} ended before anything changed: {}", slug, m.toNode(), t.getMessage());
             failRunning(m, t.getMessage());
@@ -460,32 +388,15 @@ public class TeamMoveService {
         var there = docker.docker(host(m.fromNode()), List.of("exec", container, "forgejo", "--version"));
         var here = docker.docker(to, List.of("run", "--rm", "--network", "none", "--entrypoint", "forgejo",
                 zone.forgejoImage(), "--version"));
-        String a = version(there.stdout());
-        String b = version(here.stdout());
+        String a = VolumeCopier.version(there.stdout());
+        String b = VolumeCopier.version(here.stdout());
         if (!there.ok() || !here.ok() || a.isEmpty() || b.isEmpty()) {
             throw new NothingChanged("couldn't compare the Forgejo versions of the two nodes");
         }
-        if (older(b, a)) {
+        if (VolumeCopier.older(b, a)) {
             throw new NothingChanged(m.toNode() + " would run Forgejo " + b + ", older than the team's " + a);
         }
         return "Forgejo " + a + (a.equals(b) ? "" : " → " + b);
-    }
-
-    static String version(String s) {
-        Matcher v = VERSION.matcher(s == null ? "" : s);
-        return v.find() ? v.group() : "";
-    }
-
-    static boolean older(String a, String b) {
-        String[] x = a.split("\\.");
-        String[] y = b.split("\\.");
-        for (int i = 0; i < 3; i++) {
-            int c = Integer.compare(Integer.parseInt(x[i]), Integer.parseInt(y[i]));
-            if (c != 0) {
-                return c < 0;
-            }
-        }
-        return false;
     }
 
     /** False if cancelled. */
@@ -495,7 +406,7 @@ public class TeamMoveService {
             if (store.find(m.id()).map(r -> r.state() != State.WAITING_FOR_JOBS).orElse(true)) {
                 return false;
             }
-            int jobs = jobsRunning(m.zone(), host(m.fromNode()));
+            int jobs = stack.jobsRunning(m.zone(), host(m.fromNode()));
             idle = jobs == 0 ? idle + 1 : 0;
             if (idle >= 3) {   // several looks, because a job can be between steps
                 return true;
@@ -509,11 +420,6 @@ public class TeamMoveService {
         }
     }
 
-    private int jobsRunning(String slug, String host) {
-        var r = docker.docker(host, List.of("exec", "zone-" + slug + "-dind", "docker", "ps", "-q"));
-        return r.ok() ? (int) r.stdout().lines().filter(l -> !l.isBlank()).count() : -1;
-    }
-
     /** Everything up to the moment the new node goes live. The old node's data is only read. */
     private void copyAndSwitch(TeamMove m) {
         String slug = m.zone();
@@ -521,20 +427,20 @@ public class TeamMoveService {
         String to = host(m.toNode());
 
         step(m, "stop", "Stopping the team on " + m.fromNode(), "apps, then CI, then git", () -> {
-            List<Container> running = containers(slug, from).stream().filter(Container::running)
-                    .sorted(java.util.Comparator.comparingInt(c -> startRank(slug, c))).toList();
+            List<Container> running = stack.containers(slug, from).stream().filter(Container::running)
+                    .sorted(java.util.Comparator.comparingInt(c -> TeamStack.startRank(slug, c))).toList();
             m.setFromContainers(running.stream().map(Container::id).toList());   // written down before any is stopped
             store.save(m);
             docker.docker(from, List.of("exec", "-u", "git", "zone-" + slug + "-forgejo", "forgejo", "manager", "flush-queues"));
-            stop(from, m.fromContainers().reversed());
-            List<Container> left = containers(slug, from).stream().filter(Container::running).toList();
+            stack.stop(from, m.fromContainers().reversed());
+            List<Container> left = stack.containers(slug, from).stream().filter(Container::running).toList();
             if (!left.isEmpty()) {
                 throw new IllegalStateException("still running: " + left.stream().map(Container::name).toList());
             }
             return running.size() + " containers stopped; everything stays on " + m.fromNode();
         });
 
-        List<Volume> mine = teamVolumes(slug, from);
+        List<Volume> mine = stack.teamVolumes(slug, from);
         m.setVolumes(mine.stream().map(Volume::name).toList());
         set(m, State.COPYING, "copying to " + m.toNode());
         for (Volume v : mine) {
@@ -554,10 +460,10 @@ public class TeamMoveService {
                     shown[1] = bytes;
                     if (System.nanoTime() - shown[0] > 1_000_000_000L) {
                         shown[0] = System.nanoTime();
-                        detail(s, human(bytes / 1024) + " copied");
+                        detail(s, VolumeCopier.human(bytes / 1024) + " copied");
                     }
                 });
-                detail(s, human(shown[1] / 1024) + " copied — comparing every file");
+                detail(s, VolumeCopier.human(shown[1] / 1024) + " copied — comparing every file");
                 // both at once, on their own nodes: the team is down while this runs
                 var original = java.util.concurrent.CompletableFuture.supplyAsync(() -> volumes.fingerprint(slug, from, v.name()), worker);
                 String b = volumes.fingerprint(slug, to, v.name());
@@ -565,7 +471,7 @@ public class TeamMoveService {
                 if (!a.equals(b)) {
                     throw new IllegalStateException("the copy of " + v.name() + " differs from the original");
                 }
-                return human(shown[1] / 1024) + ", " + a.split(" ")[0] + " files, identical";
+                return VolumeCopier.human(shown[1] / 1024) + ", " + a.split(" ")[0] + " files, identical";
             });
         }
 
@@ -575,14 +481,14 @@ public class TeamMoveService {
             there.setNode(m.toNode());   // this copy only, to render for the new node
             String file = render.zoneCompose(there).toString();
             must(docker.compose(to, "zone-" + slug, file, "up", "-d", "forgejo"), "starting Forgejo");
-            awaitForgejo(slug, to);
+            stack.awaitForgejo(slug, to);
             return "healthy";
         });
 
         set(m, State.SWITCHING, "switching to " + m.toNode());
         step(m, "switch", "Switching to " + m.toNode(), "checking git answers with the team's own data", () -> {
             store.switchNode(slug, m.toNode());
-            checkGit(slug);
+            stack.checkGit(slug);
             return "git answers, with its accounts and repos";
         });
         // from here on people can reach it and push to it, so it is never rolled back automatically
@@ -597,7 +503,7 @@ public class TeamMoveService {
         } catch (Throwable t) {
             log.error("zone {}: finishing the move to {} failed", m.zone(), m.toNode(), t);
             failRunning(m, t.getMessage());
-            lock.unlock(m.zone());
+            lock.unlock(m.zone(), MoveLock.MOVE);
             set(m, State.MOVED, "on " + m.toNode() + ", but finishing failed: " + t.getMessage() + ". " + m.fromNode()
                     + " still holds everything: fix it, or go back");
         }
@@ -617,7 +523,7 @@ public class TeamMoveService {
             must(docker.compose(to, "zone-" + slug, render.zoneCompose(zone).toString(), "up", "-d"), "starting the runner");
             return "build engine and runner started (the build cache starts empty)";
         });
-        for (Deployment d : deployments(slug)) {
+        for (Deployment d : stack.deployments(slug)) {
             attempt(m, problems, "app", (d.running() ? "Starting " : "Preparing ") + d.label(), () -> {
                 // the edge and the registry behind it can need a moment to follow the switch
                 for (int i = 1; ; i++) {
@@ -634,9 +540,9 @@ public class TeamMoveService {
                 return d.running() ? "started" : "left stopped, as it was";
             });
         }
-        lock.unlock(slug);   // everything is in place: a team can deploy a fix for an app that won't answer
+        lock.unlock(slug, MoveLock.MOVE);   // everything is in place: a team can deploy a fix for an app that won't answer
         attempt(m, problems, "verify", "Checking the apps answer", () -> {
-            List<Deployment> up = deployments(slug).stream().filter(Deployment::running).toList();
+            List<Deployment> up = stack.deployments(slug).stream().filter(Deployment::running).toList();
             List<String> down = List.of();
             for (int i = 0; i < tries; i++) {
                 Map<String, Boolean> rel = appService.liveStates(slug);
@@ -667,8 +573,8 @@ public class TeamMoveService {
                 }
                 m.setKeptNode(null);
                 volumes.killHelpers(from, slug);
-                start(from, m.fromContainers());
-                awaitForgejo(slug, from);
+                stack.start(from, m.fromContainers());
+                stack.awaitForgejo(slug, from);
                 Zone zone = zones.find(slug).orElseThrow();
                 render.zoneCompose(zone);
                 traefik.syncZone(zone);
@@ -677,7 +583,7 @@ public class TeamMoveService {
         } catch (Throwable t) {
             log.error("zone {}: could not put the team back on {}", slug, m.fromNode(), t);
             failRunning(m, t.getMessage());
-            lock.unlock(slug);
+            lock.unlock(slug, MoveLock.MOVE);
             set(m, State.ROLLBACK_FAILED, "the move failed (" + why + ") and starting the team on " + m.fromNode()
                     + " again failed too: " + t.getMessage() + ". Its data is still all there — fix the cause, then Try again");
             return;
@@ -689,7 +595,7 @@ public class TeamMoveService {
         } catch (RuntimeException e) {
             leftover = " Part of the copy is still on " + m.toNode() + " (" + e.getMessage() + ")";
         }
-        lock.unlock(slug);
+        lock.unlock(slug, MoveLock.MOVE);
         set(m, State.ROLLED_BACK, "the move failed: " + why + ". The team is back on " + m.fromNode()
                 + " with nothing lost." + leftover);
     }
@@ -701,7 +607,7 @@ public class TeamMoveService {
         }
         String to = host(m.toNode());
         volumes.killHelpers(to, slug);
-        List<String> ids = containers(slug, to).stream().map(Container::id).toList();
+        List<String> ids = stack.containers(slug, to).stream().map(Container::id).toList();
         if (!ids.isEmpty()) {
             must(docker.docker(to, with(List.of("rm", "-f"), ids)), "removing containers");
         }
@@ -728,7 +634,7 @@ public class TeamMoveService {
         if (nodeInfo(node(live)).split("\t")[0].equals(nodeInfo(node(m.keptNode())).split("\t")[0])) {
             throw new IllegalStateException("refusing: " + live + " and " + m.keptNode() + " are the same Docker daemon");
         }
-        checkGit(slug);
+        stack.checkGit(slug);
         State before = m.state();
         set(m, State.CONFIRMING, "deleting the copy on " + m.keptNode());
         submit(m.id(), () -> deleteKept(m, before));
@@ -740,7 +646,7 @@ public class TeamMoveService {
         try {
             step(m, "delete", "Deleting the copy on " + kept, "containers, then volumes", () -> {
                 String host = host(kept);
-                List<Container> old = containers(slug, host);
+                List<Container> old = stack.containers(slug, host);
                 List<String> running = old.stream().filter(Container::running).map(Container::name).toList();
                 if (!running.isEmpty()) {
                     throw new IllegalStateException("refusing: running on " + kept + ": " + running);
@@ -751,9 +657,9 @@ public class TeamMoveService {
                 old.stream().map(Container::project).distinct().forEach(p ->
                         docker.docker(host, List.of("network", "prune", "-f", "--filter", "label=com.docker.compose.project=" + p)));
                 m.volumes().forEach(v -> volumes.remove(host, v));
-                volumes.remove(host, cacheVolume(slug));
+                volumes.remove(host, TeamStack.cacheVolume(slug));
                 volumes.remove(host, ForgejoUpgradeService.restoreVolume(slug));
-                List<String> left = teamVolumes(slug, host).stream().map(Volume::name).toList();
+                List<String> left = stack.teamVolumes(slug, host).stream().map(Volume::name).toList();
                 return m.volumes().size() + " volumes deleted" + (left.isEmpty() ? "" : "; not part of the move, so left alone: " + left);
             });
             m.setKeptNode(null);
@@ -762,7 +668,7 @@ public class TeamMoveService {
             failRunning(m, t.getMessage());
             set(m, before, "deleting the copy on " + kept + " didn't finish: " + t.getMessage() + " — confirm again to retry");
         } finally {
-            lock.unlock(slug);
+            lock.unlock(slug, MoveLock.MOVE);
         }
     }
 
@@ -776,7 +682,7 @@ public class TeamMoveService {
                 throw new IllegalStateException("a container the team needs is gone from " + m.fromNode() + " (" + id.substring(0, 12) + ")");
             }
         }
-        if (!lock.lock(slug, Duration.ofSeconds(30))) {
+        if (!lock.lock(slug, MoveLock.MOVE, Duration.ofSeconds(30))) {
             throw new IllegalStateException("something else is working on the team — try again in a minute");
         }
         set(m, State.REVERTING, "going back to " + m.fromNode());
@@ -789,22 +695,22 @@ public class TeamMoveService {
         try {
             step(m, "leave", "Stopping the team on " + m.toNode(), "its data stays there", () -> {
                 String to = host(m.toNode());
-                List<String> ids = containers(slug, to).stream().filter(Container::running)
-                        .sorted(java.util.Comparator.comparingInt(c -> startRank(slug, c))).map(Container::id).toList();
+                List<String> ids = stack.containers(slug, to).stream().filter(Container::running)
+                        .sorted(java.util.Comparator.comparingInt(c -> TeamStack.startRank(slug, c))).map(Container::id).toList();
                 if (!ids.isEmpty()) {
                     m.setToContainers(ids);
                     store.save(m);
-                    stop(to, ids.reversed());
+                    stack.stop(to, ids.reversed());
                 }
                 return "stopped";
             });
             step(m, "return", "Starting the team on " + m.fromNode(), "as it was when it was moved", () -> {
-                start(from, m.fromContainers());
-                awaitForgejo(slug, from);
+                stack.start(from, m.fromContainers());
+                stack.awaitForgejo(slug, from);
                 store.switchNode(slug, m.fromNode());
-                checkGit(slug);
+                stack.checkGit(slug);
                 traefik.syncZone(zones.find(slug).orElseThrow());
-                for (Deployment d : deployments(slug)) {
+                for (Deployment d : stack.deployments(slug)) {
                     appService.rehome(slug, d.name(), d.channel(), false);   // the saved files, for this node's routing
                 }
                 return "running";
@@ -817,9 +723,9 @@ public class TeamMoveService {
             failRunning(m, t.getMessage());
             String now;
             try {
-                stop(from, m.fromContainers().reversed());
+                stack.stop(from, m.fromContainers().reversed());
                 store.switchNode(slug, m.toNode());
-                start(host(m.toNode()), m.toContainers());
+                stack.start(host(m.toNode()), m.toContainers());
                 traefik.syncZone(zones.find(slug).orElseThrow());
                 now = "The team is still on " + m.toNode();
             } catch (RuntimeException e) {
@@ -827,7 +733,7 @@ public class TeamMoveService {
             }
             set(m, State.MOVED, "going back failed: " + t.getMessage() + ". " + now + "; both nodes still hold their data");
         } finally {
-            lock.unlock(slug);
+            lock.unlock(slug, MoveLock.MOVE);
         }
     }
 
@@ -844,7 +750,7 @@ public class TeamMoveService {
     public synchronized void retry(String slug) {
         TeamMove m = store.last(slug).filter(x -> x.state() == State.ROLLBACK_FAILED)
                 .orElseThrow(() -> new IllegalStateException("nothing to retry for " + slug));
-        if (!lock.lock(slug, Duration.ofSeconds(30))) {
+        if (!lock.lock(slug, MoveLock.MOVE, Duration.ofSeconds(30))) {
             throw new IllegalStateException("something else is working on the team — try again in a minute");
         }
         submit(m.id(), () -> lock.asOwner(slug, () -> rollBack(m, "retrying")));
@@ -873,7 +779,7 @@ public class TeamMoveService {
                 case CONFIRMING -> {
                     failRunning(m, why);
                     boolean moved = zones.find(slug).map(z -> z.node().equals(m.toNode())).orElse(true);
-                    lock.unlock(slug);
+                    lock.unlock(slug, MoveLock.MOVE);
                     set(m, moved ? State.MOVED : State.REVERTED, "deleting the copy was interrupted — confirm again to finish it");
                 }
                 default -> submit(m.id(), () -> lock.asOwner(slug, () -> {
@@ -910,51 +816,6 @@ public class TeamMoveService {
 
     // --- helpers --------------------------------------------------------------------------------
 
-    /** Order to start in: git, then the build engine, then the runner, then apps. Stopping is the reverse. */
-    private static int startRank(String slug, Container c) {
-        return c.name().equals("zone-" + slug + "-forgejo") ? 0 : c.name().equals("zone-" + slug + "-dind") ? 1
-                : c.project().equals("zone-" + slug) ? 2 : 3;
-    }
-
-    private void stop(String host, List<String> ids) {
-        for (String id : ids) {   // one at a time, in order; a database gets a minute to shut down cleanly
-            must(docker.docker(host, List.of("stop", "-t", "60", id)), "stopping a container");
-        }
-    }
-
-    private void start(String host, List<String> ids) {
-        if (!ids.isEmpty()) {
-            must(docker.docker(host, with(List.of("start"), ids)), "starting the team's containers");
-        }
-    }
-
-    private void awaitForgejo(String slug, String host) {
-        for (int i = 0; i < tries; i++) {
-            var r = docker.docker(host, List.of("inspect", "-f", "{{.State.Health.Status}}", "zone-" + slug + "-forgejo"));
-            if (r.ok() && r.stdout().strip().equals("healthy")) {
-                return;
-            }
-            sleep(pollMillis);
-        }
-        throw new IllegalStateException("Forgejo did not become healthy");
-    }
-
-    /** The team's Forgejo, wherever it now is, knows Ignition's own account and has the team's organisation. */
-    private void checkGit(String slug) {
-        int user = 0;
-        int org = 0;
-        for (int i = 0; i < Math.min(tries, 30); i++) {
-            user = forgejo.get(slug, "/user").status();
-            org = forgejo.get(slug, "/orgs/" + slug).status();
-            // no organisation yet is normal for a team that never created an app
-            if (user == 200 && (org == 200 || org == 404)) {
-                return;
-            }
-            sleep(pollMillis);
-        }
-        throw new IllegalStateException("the team's Forgejo isn't answering properly (" + user + ", " + org + ")");
-    }
-
     private String nodeInfo(Node n) {
         var r = docker.docker(n.dockerHost(), List.of("info", "-f", "{{.ID}}\t{{.OSType}}/{{.Architecture}}"));
         if (!r.ok() || r.stdout().strip().split("\t").length != 2) {
@@ -975,10 +836,6 @@ public class TeamMoveService {
         List<String> out = new ArrayList<>(a);
         out.addAll(b);
         return out;
-    }
-
-    static String human(long kb) {
-        return kb < 1024 ? kb + " KB" : kb < 1024 * 1024 ? "%.1f MB".formatted(kb / 1024.0) : "%.1f GB".formatted(kb / 1048576.0);
     }
 
     private void sleep(long ms) {

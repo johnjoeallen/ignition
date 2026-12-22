@@ -6,6 +6,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import net.dublinux.ignition.docker.DockerCli;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class VolumeCopier {
 
+    private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
     static final String LABEL = "ignition.move";
 
     /** One volume as Docker describes it. */
@@ -131,9 +134,7 @@ public class VolumeCopier {
     }
 
     public void copy(String slug, String fromHost, String toHost, String volume, LongConsumer progress) {
-        List<String> read = helperRun(slug);
-        read.addAll(List.of("-v", volume + ":/v:ro", helper,
-                "tar", "-C", "/v", "--numeric-owner", "--format=posix", "--sparse", "-cf", "-", "."));
+        List<String> read = reader(slug, volume);
         List<String> write = helperRun(slug);
         write.addAll(List.of("-i", "-v", volume + ":/v", helper,
                 "sh", "-c", "tar -C /v --numeric-owner -xpf - && sync"));
@@ -176,6 +177,35 @@ public class VolumeCopier {
         if (exists(host, volume)) {
             must(docker.docker(host, List.of("volume", "rm", volume)), "deleting volume " + volume);
         }
+    }
+
+    /** Docker arguments that write the volume to stdout as a tar. */
+    public List<String> reader(String slug, String volume) {
+        List<String> read = helperRun(slug);
+        read.addAll(List.of("-v", volume + ":/v:ro", helper,
+                "tar", "-C", "/v", "--numeric-owner", "--format=posix", "--sparse", "-cf", "-", "."));
+        return read;
+    }
+
+    public static String version(String s) {
+        Matcher v = VERSION.matcher(s == null ? "" : s);
+        return v.find() ? v.group() : "";
+    }
+
+    public static boolean older(String a, String b) {
+        String[] x = a.split("\\.");
+        String[] y = b.split("\\.");
+        for (int i = 0; i < 3; i++) {
+            int c = Integer.compare(Integer.parseInt(x[i]), Integer.parseInt(y[i]));
+            if (c != 0) {
+                return c < 0;
+            }
+        }
+        return false;
+    }
+
+    public static String human(long kb) {
+        return kb < 1024 ? kb + " KB" : kb < 1024 * 1024 ? "%.1f MB".formatted(kb / 1024.0) : "%.1f GB".formatted(kb / 1048576.0);
     }
 
     private static List<String> helperRun(String slug) {

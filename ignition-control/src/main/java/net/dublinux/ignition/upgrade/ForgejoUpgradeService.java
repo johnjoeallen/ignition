@@ -166,6 +166,9 @@ public class ForgejoUpgradeService {
     /** Validates and queues an upgrade; the work happens on the worker thread. Returns the run's id. */
     public java.util.UUID start(String slug) {
         Zone zone = zones.find(slug).orElseThrow(() -> new IllegalArgumentException("no such team: " + slug));
+        if (moveLock.locked(slug)) {
+            throw new IllegalStateException(slug + " is being moved, backed up or restored — try again when that has finished");
+        }
         moveLock.requireSettled(slug, "upgrade");   // the copy a move keeps must stay on the version it was copied at
         Availability a = availability(zone);
         if (!a.available()) {

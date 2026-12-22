@@ -41,13 +41,16 @@ public class PlatformConsoleController {
     private final net.dublinux.ignition.zone.QuotaService quotas;
     private final net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades;
     private final net.dublinux.ignition.move.TeamMoveService moves;
+    private final net.dublinux.ignition.backup.BackupService backups;
 
     public PlatformConsoleController(NodeService nodes, NodeSshKey sshKey, ZoneService zones, AppService apps,
                                      ProvisioningService provisioning, CurrentUser currentUser,
                                      ZoneAccessService access, TeamNameSuggester nameSuggester,
                                      net.dublinux.ignition.zone.QuotaService quotas,
                                      net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades,
-                                     net.dublinux.ignition.move.TeamMoveService moves) {
+                                     net.dublinux.ignition.move.TeamMoveService moves,
+                                     net.dublinux.ignition.backup.BackupService backups) {
+        this.backups = backups;
         this.moves = moves;
         this.quotas = quotas;
         this.upgrades = upgrades;
@@ -450,6 +453,9 @@ public class PlatformConsoleController {
             if (kept.isPresent()) {
                 throw new IllegalStateException(name + " still holds the copy of " + kept.get()
                         + " from its last move — confirm that move first");
+            }
+            if (backups.usesNode(name)) {
+                throw new IllegalStateException(name + " holds the backups — choose another place on the Backups page first");
             }
             nodes.remove(name);
             return "redirect:/nodes?m=" + name + "+removed";

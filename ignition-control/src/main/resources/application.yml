@@ -42,6 +42,9 @@ ignition:
   insecure-tls: ${IGN_INSECURE_TLS:false}
   private-repos: ${IGN_PRIVATE_REPOS:true}
   recreate-zones-on-start: ${IGN_RECREATE_ZONES_ON_START:false}
+  backup:
+    # the container pg_dump runs in, for backing up Ignition's own database
+    postgres-container: ${IGN_BACKUP_POSTGRES_CONTAINER:ignition-postgres}
   smtp:
     host: ${IGN_SMTP_HOST:}
     port: ${IGN_SMTP_PORT:587}

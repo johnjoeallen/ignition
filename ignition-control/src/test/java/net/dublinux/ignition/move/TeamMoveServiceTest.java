@@ -45,27 +45,27 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class TeamMoveServiceTest {
+public class TeamMoveServiceTest {
 
-    static final String OLD = "ssh://old";
-    static final String NEW = "ssh://new";
+    public static final String OLD = "ssh://old";
+    public static final String NEW = "ssh://new";
 
     /** Two nodes' Docker, as far as a move can see: containers (id = name) and volumes with their content. */
-    static class FakeDocker extends DockerCli {
-        record C(String project, boolean[] running) {}
-        final Map<String, Map<String, C>> containers = new LinkedHashMap<>(Map.of(OLD, new LinkedHashMap<>(), NEW, new LinkedHashMap<>()));
-        final Map<String, Map<String, String>> volumes = new LinkedHashMap<>(Map.of(OLD, new LinkedHashMap<>(), NEW, new LinkedHashMap<>()));
-        final List<String> log = java.util.Collections.synchronizedList(new ArrayList<>());
-        Predicate<String> failOn = c -> false;
+    public static class FakeDocker extends DockerCli {
+        public record C(String project, boolean[] running) {}
+        public final Map<String, Map<String, C>> containers = new LinkedHashMap<>(Map.of(OLD, new LinkedHashMap<>(), NEW, new LinkedHashMap<>()));
+        public final Map<String, Map<String, String>> volumes = new LinkedHashMap<>(Map.of(OLD, new LinkedHashMap<>(), NEW, new LinkedHashMap<>()));
+        public final List<String> log = java.util.Collections.synchronizedList(new ArrayList<>());
+        public Predicate<String> failOn = c -> false;
         boolean corrupt;
         String newVersion = "15.0.14";
-        String mounts = "";
+        public String mounts = "";
 
-        void add(String host, String name, String project, boolean running) {
+        public void add(String host, String name, String project, boolean running) {
             containers.get(host).put(name, new C(project, new boolean[] {running}));
         }
 
-        List<String> running(String host) {
+        public List<String> running(String host) {
             return containers.get(host).entrySet().stream().filter(e -> e.getValue().running()[0]).map(Map.Entry::getKey).toList();
         }
 
@@ -150,11 +150,12 @@ class TeamMoveServiceTest {
         @Override public Optional<TeamMove> last(String slug) { return moves.isEmpty() ? Optional.empty() : Optional.of(moves.getLast()); }
         @Override public List<TeamMove> active() { return moves.stream().filter(m -> m.state().active()).toList(); }
         @Override public void switchNode(String slug, String node) { zone[0] = zoneOn(node); }
+        @Override public boolean backedUpSince(String slug, java.time.Instant since) { return true; }
         @Override public List<TeamMoveStep> steps(UUID move) { return steps.stream().filter(s -> s.moveId().equals(move)).toList(); }
         @Override public void saveStep(TeamMoveStep s) { if (!steps.contains(s)) { steps.add(s); } }
     }
 
-    static Zone zoneOn(String node) {
+    public static Zone zoneOn(String node) {
         return new Zone("qb", node, "ignition.example", 3, 4, "git.qb.ignition.example",
                 "https://git.qb.ignition.example/", "apps.qb.ignition.example");
     }
@@ -200,9 +201,13 @@ class TeamMoveServiceTest {
         var quotas = mock(QuotaService.class);
         when(quotas.limits("qb")).thenReturn(new QuotaService(new IgnitionProperties(), null, null, null, null, null).defaults());
 
-        svc = new TeamMoveService(store, lock, new VolumeCopier(docker, "helper"), docker, zones, nodes, apps,
-                mock(DevDeploymentRepository.class), appService, render, traefik, forgejo,
-                mock(ForgejoUpgradeService.class), mock(ProvisioningService.class), quotas);
+        var copier = new VolumeCopier(docker, "helper");
+        var devApps = mock(DevDeploymentRepository.class);
+        var stack = new TeamStack(copier, docker, zones, apps, devApps, forgejo);
+        stack.pollMillis = 1;
+        stack.tries = 3;
+        svc = new TeamMoveService(store, lock, copier, docker, zones, nodes, apps, devApps, appService, render, traefik, forgejo,
+                mock(ForgejoUpgradeService.class), mock(ProvisioningService.class), quotas, stack);
         svc.pollMillis = 1;
         svc.idlePollMillis = 1;
         svc.tries = 3;
@@ -398,9 +403,9 @@ class TeamMoveServiceTest {
     @Test
     void whileATeamIsLockedNothingElseGetsInAndRunningWorkIsWaitedFor() {
         var hold = lock.enter("qb");
-        assertThat(lock.lock("qb", Duration.ofMillis(20))).isFalse();
+        assertThat(lock.lock("qb", MoveLock.MOVE, Duration.ofMillis(20))).isFalse();
         hold.close();
-        assertThat(lock.lock("qb", Duration.ofMillis(20))).isTrue();
+        assertThat(lock.lock("qb", MoveLock.MOVE, Duration.ofMillis(20))).isTrue();
         assertThatThrownBy(() -> lock.enter("qb")).hasMessageContaining("being moved");
         lock.enter("zz").close();
         lock.asOwner("qb", () -> lock.enter("qb").close());
@@ -409,10 +414,10 @@ class TeamMoveServiceTest {
     @Test
     void aProjectBelongsToTheTeamWithTheLongestMatchingName() {
         var slugs = List.of("red", "red-fox");
-        assertThat(TeamMoveService.ownerOf("app-red-fox-web", slugs, Map.of())).isEqualTo("red-fox");
-        assertThat(TeamMoveService.ownerOf("app-red-fox-web", slugs, Map.of("app-red-fox-web", "red"))).isEqualTo("red");
-        assertThat(TeamMoveService.ownerOf("zone-red", slugs, Map.of())).isEqualTo("red");
-        assertThat(TeamMoveService.ownerOf("zone-red-foxes", slugs, Map.of())).isNull();
-        assertThat(TeamMoveService.ownerOf("jellyfin", slugs, Map.of())).isNull();
+        assertThat(TeamStack.ownerOf("app-red-fox-web", slugs, Map.of())).isEqualTo("red-fox");
+        assertThat(TeamStack.ownerOf("app-red-fox-web", slugs, Map.of("app-red-fox-web", "red"))).isEqualTo("red");
+        assertThat(TeamStack.ownerOf("zone-red", slugs, Map.of())).isEqualTo("red");
+        assertThat(TeamStack.ownerOf("zone-red-foxes", slugs, Map.of())).isNull();
+        assertThat(TeamStack.ownerOf("jellyfin", slugs, Map.of())).isNull();
     }
 }

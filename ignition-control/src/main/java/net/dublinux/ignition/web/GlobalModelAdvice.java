@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 
 @ControllerAdvice(assignableTypes = {PlatformConsoleController.class, ZoneConsoleController.class,
         RosterController.class, UsersController.class,
-        AccountController.class})
+        AccountController.class, ProxyRoutesController.class, BackupsController.class})
 public class GlobalModelAdvice {
 
     private final IgnitionProperties props;
