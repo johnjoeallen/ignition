@@ -89,6 +89,10 @@ public class WakeService {
         if (!t.viaLan() && lan.lanOnly(t.slug(), t.name())) {
             return State.UNKNOWN;
         }
+        // Likewise the LAN name of an app kept off the local network.
+        if (t.viaLan() && lan.publicOnly(t.slug(), t.name())) {
+            return State.UNKNOWN;
+        }
         if (waking.contains(t.project())) {
             return State.WAKING;
         }

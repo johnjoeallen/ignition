@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import net.dublinux.ignition.config.IgnitionProperties;
 
 /**
- * Where an app is reachable: its public host, its LAN host, or only the latter ("LAN only").
+ * Where an app is reachable: its public host, its LAN host, or both.
  * A LAN host has the same shape as a public one under a second domain,
  * {@code <name>.<apps|dev>.<slug>.<lan domain>} (LAN-ACCESS-DESIGN.md).
  */
@@ -46,9 +46,20 @@ public class LanAccess {
                 .map(AppConfig::lanOnly).orElse(false);
     }
 
+    /** Is this app (or preview) kept off the local network's names? False with no LAN domain (there are none). */
+    public boolean publicOnly(String slug, String name) {
+        return enabled() && configs.findById(new DeployedApp.Key(slug, sourceRepo(name)))
+                .map(AppConfig::publicOnly).orElse(false);
+    }
+
     /** The setting as stored, whether or not a LAN domain is configured right now. */
     public boolean lanOnlySetting(String slug, String repo) {
         return configs.findById(new DeployedApp.Key(slug, repo)).map(AppConfig::lanOnly).orElse(false);
+    }
+
+    /** As {@link #lanOnlySetting}, for "no LAN name". */
+    public boolean publicOnlySetting(String slug, String repo) {
+        return configs.findById(new DeployedApp.Key(slug, repo)).map(AppConfig::publicOnly).orElse(false);
     }
 
     /** {@code https://<name>.<sub>.<slug>.<lan domain>/}, or null with no LAN domain. */

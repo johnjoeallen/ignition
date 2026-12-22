@@ -34,10 +34,15 @@ public class AppConfig {
     @Column(name = "repo_public")
     private Boolean repoPublic;
 
-    /** GitHub push mirror for this repo — see {@code MirrorService}. Target is {@code owner/repo}. */
+    /** No public hostname: the app answers only on the local network. */
     @Column(name = "lan_only", nullable = false)
     private boolean lanOnly;
 
+    /** No LAN hostname: the app is reached by its public name alone. Never set together with {@link #lanOnly()}. */
+    @Column(name = "public_only", nullable = false)
+    private boolean publicOnly;
+
+    /** GitHub push mirror for this repo — see {@code MirrorService}. Target is {@code owner/repo}. */
     @Column(name = "mirror_enabled", nullable = false)
     private boolean mirrorEnabled;
 
@@ -75,7 +80,16 @@ public class AppConfig {
     public void setIdleTtlMinutes(Integer minutes) { this.idleTtlMinutes = minutes; }
 
     public boolean lanOnly() { return lanOnly; }
-    public void setLanOnly(boolean v) { this.lanOnly = v; }
+    public boolean publicOnly() { return publicOnly; }
+
+    /** Which addresses the app has; at least one of the two. */
+    public void setAccess(boolean remote, boolean local) {
+        if (!remote && !local) {
+            throw new IllegalArgumentException("an app needs at least one address");
+        }
+        this.lanOnly = !remote;
+        this.publicOnly = !local;
+    }
 
     public boolean mirrorEnabled() { return mirrorEnabled; }
     public String mirrorTarget() { return mirrorTarget; }

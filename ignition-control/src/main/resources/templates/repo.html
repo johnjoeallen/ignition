@@ -251,24 +251,29 @@
           <div class="border-top pt-3 mb-3" th:if="${lanEnabled}">
             <div class="d-flex align-items-center gap-2 mb-1">
               <strong class="small">Who can reach this app</strong>
-              <span class="badge text-bg-warning" th:if="${lanOnly}">LAN only</span>
-              <span class="badge text-bg-secondary" th:unless="${lanOnly}">anywhere</span>
+              <span class="badge text-bg-warning" th:if="${lanOnly}">local/LAN only</span>
+              <span class="badge text-bg-secondary" th:if="${publicOnly}">remote only</span>
+              <span class="badge text-bg-secondary" th:if="${!lanOnly and !publicOnly}">remote + local/LAN</span>
             </div>
-            <ul class="small mb-2">
-              <li th:unless="${lanOnly}">Anywhere: <code th:text="${publicReleaseHost}">app.apps.team.example</code>
-                <span class="text-body-secondary">(dev: <code th:text="${publicDevHost}">app.dev.team.example</code>)</span></li>
-              <li>On the local network: <code th:text="${lanReleaseHost}">app.apps.team.lan.example</code>
-                <span class="text-body-secondary">(dev: <code th:text="${lanDevHost}">app.dev.team.lan.example</code>)</span></li>
-            </ul>
-            <form method="post" th:if="${canManageSecrets}" th:action="@{/teams/{slug}/repos/{repo}/access(slug=${zoneSlug},repo=${repoName})}"
+            <form method="post" th:action="@{/teams/{slug}/repos/{repo}/access(slug=${zoneSlug},repo=${repoName})}"
                   th:attr="data-busy=|Updating ${repoName}…|"
-                  onsubmit="return confirm(this.querySelector('[name=lanOnly]').value === 'true' ? 'Make this app LAN only? Its public address stops existing and anything that calls it from outside breaks. The app restarts briefly, including its dev deployment and PR previews.' : 'Make this app reachable from anywhere again? The app restarts briefly.')">
-              <input type="hidden" name="lanOnly" th:value="${!lanOnly}">
-              <button type="submit" class="btn btn-sm btn-outline-secondary"
-                      th:text="${lanOnly} ? 'Make reachable from anywhere' : 'Make LAN only'">Make LAN only</button>
+                  onsubmit="if (!this.remote.checked &amp;&amp; !this.local.checked) { alert('Tick at least one: an app needs an address.'); return false; } var off = []; if (this.remote.defaultChecked &amp;&amp; !this.remote.checked) off.push('remote'); if (this.local.defaultChecked &amp;&amp; !this.local.checked) off.push('local/LAN'); return confirm((off.length ? 'The ' + off[0] + ' address stops existing and anything that calls it breaks. ' : '') + 'The app restarts briefly, including its dev deployment and PR previews. Apply?')">
+              <div class="form-check small mb-1">
+                <input class="form-check-input" type="checkbox" name="remote" value="true" id="access-remote"
+                       th:checked="${!lanOnly}" th:disabled="${!canManageSecrets}">
+                <label class="form-check-label" for="access-remote">Remote: <code th:text="${publicReleaseHost}">app.apps.team.example</code>
+                  <span class="text-body-secondary">(dev: <code th:text="${publicDevHost}">app.dev.team.example</code>)</span></label>
+              </div>
+              <div class="form-check small mb-2">
+                <input class="form-check-input" type="checkbox" name="local" value="true" id="access-local"
+                       th:checked="${!publicOnly}" th:disabled="${!canManageSecrets}">
+                <label class="form-check-label" for="access-local">Local/LAN: <code th:text="${lanReleaseHost}">app.apps.team.lan.example</code>
+                  <span class="text-body-secondary">(dev: <code th:text="${lanDevHost}">app.dev.team.lan.example</code>)</span></label>
+              </div>
+              <button type="submit" class="btn btn-sm btn-outline-secondary" th:if="${canManageSecrets}">Apply</button>
             </form>
-            <div class="text-body-secondary small mt-1">LAN only: the app answers only on the local network's address — it has no public
-              address at all, so it can't be reached from the internet. Applies to the release, the dev deployment and PR previews.</div>
+            <div class="text-body-secondary small mt-1">An unticked address doesn't exist. Without <em>Remote</em> the app can't
+              be reached from the internet. Applies to the release, the dev deployment and PR previews.</div>
           </div>
           <div class="border-top pt-3 mb-3" th:if="${canManageSecrets}">
             <form method="post" th:action="@{/teams/{slug}/repos/{repo}/rename(slug=${zoneSlug},repo=${repoName})}"

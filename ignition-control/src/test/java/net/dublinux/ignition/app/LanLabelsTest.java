@@ -83,6 +83,16 @@ class LanLabelsTest {
     }
 
     @Test
+    void anAppKeptOffTheLocalNetworkHasNoLanName() {
+        for (boolean internalOnly : new boolean[] {false, true}) {
+            String out = builder("lan.example").build("z", "tokens", Channel.RELEASE,
+                    "git.z.ignition.example/z/tokens:v1", 8080, null, null, Map.of(), internalOnly,
+                    "app-z-tokens", false, true);
+            assertThat(out).contains("tokens.apps.z.ignition.example").doesNotContain("lan.example", "_lan");
+        }
+    }
+
+    @Test
     void lanOnlyWithNoLanDomainIsRefusedNotSilentlyPublic() {
         assertThatThrownBy(() -> labels("", Channel.RELEASE, false, true))
                 .isInstanceOf(ComposeSpecException.class).hasMessageContaining("no LAN domain");

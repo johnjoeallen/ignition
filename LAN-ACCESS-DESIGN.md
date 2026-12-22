@@ -32,7 +32,7 @@ ones, so every app can also be opened locally.
    `BASE_DOMAIN`'s credentials, but not under `BASE_DOMAIN` itself (a wildcard at
    `*.<BASE_DOMAIN>` would otherwise also match it).
 4. **The block is at the controller's Traefik**, in two layers (see below).
-5. **"LAN only" is a yes/no per app**, not a set of named networks. (An earlier
+5. **Each app has two ticks, Remote and Local/LAN** (at least one), not a set of named networks. (An earlier
    draft proposed named networks; this replaces it.)
 
 ## Chosen setup (iris)
@@ -53,12 +53,12 @@ For app `tokens` in zone `z`:
 
 | host | who can reach it |
 |---|---|
-| `tokens.apps.z.<BASE_DOMAIN>` | anyone — **absent** for a LAN-only app |
+| `tokens.apps.z.<BASE_DOMAIN>` | anyone — **absent** for a LAN-only app (Remote unticked) |
 | `tokens.apps.z.<LAN_DOMAIN>` | clients inside the LAN ranges only |
 | `tokens.dev.z.<LAN_DOMAIN>`, `<repo>-pr-<n>.apps.z.<LAN_DOMAIN>` | same rule as the release host |
 
-Every app gets the LAN host. An app set to **LAN only** has no public host at
-all. A PR preview follows its source repo's setting, so a preview can't expose
+Every app gets the LAN host unless **Local/LAN** is unticked. An app set to
+**LAN only** has no public host at all. A PR preview follows its source repo's setting, so a preview can't expose
 what the release hides.
 
 ## What the real deployment looks like (surveyed on iris and spitfire)
@@ -179,7 +179,7 @@ is the existing trust boundary, but it should be kept that way.
   "answers", which it already does. Test that a LAN-only app is not shown as
   stopped and restarted.
 - **Rename:** the LAN host changes with the name, like the public one.
-- **App page:** a "Who can reach this app" card — Anywhere / LAN only — showing
+- **App page:** a "Who can reach this app" card — Remote and Local/LAN checkboxes — showing
   both URLs, and the same on each preview.
 - **README/docs:** the DNS record, the rebinding-protection note, and the WG
   routing note.

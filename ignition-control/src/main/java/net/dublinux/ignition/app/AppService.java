@@ -125,6 +125,7 @@ public class AppService {
         String deployId = DEPLOY_ID.format(Instant.now());
 
         boolean lanOnly = lan.lanOnly(slug, repo);
+        boolean publicOnly = lan.publicOnly(slug, repo);
         String repoYaml = zoneService.appCompose(slug, repo, ref).orElse(null);
         String repoEnv = zoneService.appEnv(slug, repo, ref).orElse(null);
         String rendered;
@@ -132,7 +133,7 @@ public class AppService {
             rendered = composeBuilder.build(slug, name, channel, image, port, repoYaml, repoEnv,
                     secrets.effective(slug, repo, secretScope(channel, name, repo)),
                     nodes.findById(z.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false),
-                    project, lanOnly);
+                    project, lanOnly, publicOnly);
         } catch (ComposeSpecException e) {
             log.warn("deploy {}/{} [{}]: compose.yaml rejected — {}", slug, name, channel, e.getMessage());
             throw e;

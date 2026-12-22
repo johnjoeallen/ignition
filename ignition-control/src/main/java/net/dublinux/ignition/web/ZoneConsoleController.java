@@ -514,6 +514,7 @@ public class ZoneConsoleController {
         model.addAttribute("lanEnabled", lan.enabled());
         model.addAttribute("lanDomain", lan.domain());
         model.addAttribute("lanOnly", lan.lanOnlySetting(slug, repo));
+        model.addAttribute("publicOnly", lan.publicOnlySetting(slug, repo));
         model.addAttribute("lanReleaseHost", lan.enabled() ? repo + ".apps." + slug + "." + lan.domain() : null);
         model.addAttribute("lanDevHost", lan.enabled() ? repo + ".dev." + slug + "." + lan.domain() : null);
         model.addAttribute("publicReleaseHost", repo + ".apps." + slug + "." + releaseBase);
@@ -677,36 +678,39 @@ public class ZoneConsoleController {
     }
 
     /**
-     * Who can reach an app: anywhere (its public name, plus its LAN name when a LAN domain is set) or LAN
-     * only (the LAN name alone — no public router at all). Team admins only. Changes the app's routers, so
-     * whatever is deployed (release, dev, previews) is redeployed to pick it up.
+     * Who can reach an app: its public name ({@code remote}), its LAN name ({@code local}), or both. Team
+     * admins only. Changes the app's routers, so whatever is deployed (release, dev, previews) is redeployed
+     * to pick it up.
      */
     @PostMapping("/teams/{slug}/repos/{repo}/access")
     public String setAccess(@PathVariable String slug, @PathVariable String repo,
-                            @RequestParam(defaultValue = "false") boolean lanOnly) {
+                            @RequestParam(defaultValue = "false") boolean remote,
+                            @RequestParam(defaultValue = "false") boolean local) {
         requireSecretsAdmin(slug);
-        if (lanOnly && !lan.enabled()) {
+        if (!lan.enabled()) {
             return redirectRepo(slug, repo, "no LAN domain is configured on this Ignition (ignition.lan.domain)");
+        }
+        if (!remote && !local) {
+            return redirectRepo(slug, repo, "tick at least one: an app needs an address");
         }
         AppConfig c = appConfigs.findById(new net.dublinux.ignition.app.DeployedApp.Key(slug, repo))
                 .orElseGet(() -> new AppConfig(slug, repo, null));
-        if (c.lanOnly() == lanOnly) {
-            return redirectRepo(slug, repo, lanOnly ? "already LAN only" : "already reachable from anywhere");
+        String now = remote && local ? "remote and local/LAN" : remote ? "remote only" : "local/LAN only";
+        if (c.lanOnly() == !remote && c.publicOnly() == !local) {
+            return redirectRepo(slug, repo, "already " + now);
         }
-        c.setLanOnly(lanOnly);
+        c.setAccess(remote, local);
         appConfigs.save(c);
-        log.info("zone {}: {} is now {}", slug, repo, lanOnly ? "LAN only" : "reachable from anywhere");
+        log.info("zone {}: {} is now {}", slug, repo, now);
         try {
             apps.redeploy(slug, repo, net.dublinux.ignition.app.SecretScope.SHARED);
         } catch (IllegalArgumentException e) {
-            return redirectRepo(slug, repo, (lanOnly ? "set to LAN only" : "set to reachable from anywhere")
-                    + " — nothing deployed yet, it applies on the next deploy");
+            return redirectRepo(slug, repo, "set to " + now + " — nothing deployed yet, it applies on the next deploy");
         } catch (RuntimeException e) {
             log.warn("zone {}: redeploying {} after an access change failed", slug, repo, e);
             return redirectRepo(slug, repo, "saved, but the redeploy failed: " + e.getMessage() + " — press Redeploy");
         }
-        return redirectRepo(slug, repo, lanOnly ? "now LAN only — its public address is gone"
-                : "now reachable from anywhere");
+        return redirectRepo(slug, repo, "now " + now);
     }
 
     @PostMapping("/teams/{slug}/repos/{repo}/description")

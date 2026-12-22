@@ -125,6 +125,15 @@ public class AppComposeBuilder {
     public String build(String slug, String name, Channel channel,
                         String image, int port, String composeYaml, String envFile,
                         Map<String, String> secrets, boolean internalOnly, String project, boolean lanOnly) {
+        return build(slug, name, channel, image, port, composeYaml, envFile, secrets, internalOnly, project,
+                lanOnly, false);
+    }
+
+    /** As above; {@code publicOnly} drops the LAN host instead. */
+    public String build(String slug, String name, Channel channel,
+                        String image, int port, String composeYaml, String envFile,
+                        Map<String, String> secrets, boolean internalOnly, String project, boolean lanOnly,
+                        boolean publicOnly) {
         var lan = props.getLan();
         if (lanOnly && !lan.enabled()) {
             throw new ComposeSpecException("this app is set to LAN only, but no LAN domain is configured (ignition.lan.domain)");
@@ -143,7 +152,7 @@ public class AppComposeBuilder {
 
         String webName = findWebService(services);
         String host = "%s.%s.%s.%s".formatted(name, channel.subdomain(), slug, props.getBaseDomain());
-        String lanHost = lan.enabled()
+        String lanHost = lan.enabled() && !publicOnly
                 ? "%s.%s.%s.%s".formatted(name, channel.subdomain(), slug, lan.getDomain()) : null;
 
         int webPort = port;
