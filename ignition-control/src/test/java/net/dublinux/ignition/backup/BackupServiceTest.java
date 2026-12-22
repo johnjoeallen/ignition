@@ -26,6 +26,7 @@ import java.util.function.LongConsumer;
 
 import net.dublinux.ignition.app.AppRepository;
 import net.dublinux.ignition.app.AppService;
+import net.dublinux.ignition.app.Channel;
 import net.dublinux.ignition.app.DeployedApp;
 import net.dublinux.ignition.app.DevDeploymentRepository;
 import net.dublinux.ignition.auth.AppUser;
@@ -140,7 +141,8 @@ class BackupServiceTest {
         when(nodes.findById("old")).thenReturn(Optional.of(new Node("old", OLD, 8, 16, List.of(), Node.State.ACTIVE)));
         when(nodes.findById("new")).thenReturn(Optional.of(new Node("new", NEW, 8, 16, List.of(), Node.State.ACTIVE)));
         var apps = mock(AppRepository.class);
-        when(apps.findByZone("qb")).thenReturn(List.of(new DeployedApp("qb", "shop", "old", "s:v1", 8080, "d")));
+        when(apps.findByZone("qb")).thenReturn(List.of(new DeployedApp("qb", "shop", "old", "s:v1", 8080, "d"),
+                new DeployedApp("qb", "site", "old", "w:v1", 8080, "d")));   // an app with no volumes
         var forgejo = mock(ForgejoClient.class);
         when(forgejo.get(any(), any())).thenAnswer(i -> new ForgejoClient.Response(gitStatus, null));
         var render = mock(RenderService.class);
@@ -351,5 +353,45 @@ class BackupServiceTest {
         assertThat(docker.log).anyMatch(l -> l.startsWith(OLD + " volume create") && l.contains("backup-check"));
         assertThat(docker.log).noneMatch(l -> l.startsWith(NEW));
         everythingRunsAsBefore();
+    }
+
+    @Test
+    void aNodeThatLostTheTeamGetsEveryAppBackVolumesOrNot() {
+        String dir = settle(svc.backup("qb")).dir;
+        docker.containers.get(OLD).clear();
+        docker.volumes.get(OLD).clear();
+        BackupRun r = settle(svc.restore(dir, List.of(GIT, DB), "qb"));
+        assertThat(r.state).as(r.message).isEqualTo(State.DONE);
+        verify(appService).rehome("qb", "shop", Channel.RELEASE, true);
+        verify(appService).rehome("qb", "site", Channel.RELEASE, true);
+    }
+
+    @Test
+    void anAppIsNeverStartedOnAMissingDatabaseNorWithoutItsImages() {
+        String dir = settle(svc.backup("qb")).dir;
+        docker.containers.get(OLD).clear();
+        docker.volumes.get(OLD).clear();
+        BackupRun r = settle(svc.restore(dir, List.of(GIT), "qb"));
+        assertThat(r.state).as(r.message).isEqualTo(State.DONE);
+        verify(appService, never()).rehome("qb", "shop", Channel.RELEASE, true);
+        verify(appService).rehome("qb", "site", Channel.RELEASE, true);
+        org.mockito.Mockito.clearInvocations(appService);
+        r = settle(svc.restore(dir, List.of(DB), "qb"));
+        verify(appService).rehome("qb", "shop", Channel.RELEASE, true);
+        verify(appService, never()).rehome("qb", "site", Channel.RELEASE, true);
+    }
+
+    @Test
+    void anAppThatWontStartDoesNotUndoTheRestore() {
+        String dir = settle(svc.backup("qb")).dir;
+        docker.containers.get(OLD).clear();
+        docker.volumes.get(OLD).clear();
+        org.mockito.Mockito.doThrow(new IllegalStateException("no image")).when(appService)
+                .rehome("qb", "site", Channel.RELEASE, true);
+        BackupRun r = settle(svc.restore(dir, List.of(GIT, DB), "qb"));
+        assertThat(r.state).as(r.message).isEqualTo(State.DONE);
+        assertThat(r.message).contains("site (no image)");
+        assertThat(docker.volumes.get(OLD)).containsEntry(DB, "rows").containsEntry(GIT, "repos");
+        verify(appService).rehome("qb", "shop", Channel.RELEASE, true);
     }
 }

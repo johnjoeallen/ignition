@@ -565,14 +565,17 @@ public class BackupService {
             store.putSecrets(slug, p.secrets());   // the accounts and tokens that go with that git data
         }
         startStopped(run, host);
-        bringUpMissing(run, wanted, p, host);
+        createMissingZone(run, wanted, host);
         if (git) {
             stack.awaitForgejo(slug, host);
             stack.checkGit(slug);
         }
+        // only once git is known good: the apps' images come from it
+        List<String> problems = createMissingApps(run, m, wanted, p, host);
         lock.unlock(slug, MoveLock.BACKUP);
         done(run, wanted.size() + " volumes restored from " + run.dir
-                + (run.safetyDir == null ? "" : ". What was there before is saved as " + run.safetyDir));
+                + (run.safetyDir == null ? "" : ". What was there before is saved as " + run.safetyDir)
+                + (problems.isEmpty() ? "" : ". The data is back, but these did not start — redeploy them: " + String.join("; ", problems)));
     }
 
     private void replace(BackupRun run, Target t, String dir, List<Entry> entries, String host) {
@@ -591,30 +594,54 @@ public class BackupService {
         }
     }
 
-    /** On a node that has lost the team, there are no containers to start again: make them. */
-    private void bringUpMissing(BackupRun run, List<Entry> wanted, Private p, String host) {
+    /** On a node that has lost the team, there are no containers to start again: make them, git's first. */
+    private void createMissingZone(BackupRun run, List<Entry> wanted, String host) {
         String slug = run.slug;
-        Set<String> there = stack.containers(slug, host).stream().map(Container::project).collect(Collectors.toSet());
-        if (!there.contains("zone-" + slug) && wanted.stream().anyMatch(e -> e.project().equals("zone-" + slug))) {
-            say(run, "creating the team's git and CI containers");
-            Zone zone = zone(slug);
-            var r = docker.compose(host, "zone-" + slug, render.zoneCompose(zone).toString(), "up", "-d");
-            if (!r.ok()) {
-                throw new IllegalStateException("starting git failed: " + r.stderr().strip());
-            }
-            stack.awaitForgejo(slug, host);
+        if (wanted.stream().noneMatch(e -> e.project().equals("zone-" + slug))
+                || stack.containers(slug, host).stream().anyMatch(c -> c.project().equals("zone-" + slug))) {
+            return;
         }
+        say(run, "creating the team's git and CI containers");
+        var r = docker.compose(host, "zone-" + slug, render.zoneCompose(zone(slug)).toString(), "up", "-d");
+        if (!r.ok()) {
+            throw new IllegalStateException("starting git failed: " + r.stderr().strip());
+        }
+        stack.awaitForgejo(slug, host);
+    }
+
+    /**
+     * Apps that should be running and have no containers. One with volumes starts when one of them was restored and
+     * none is missing (never on an empty database); one without any comes back with git, where its image lives.
+     * A failure is reported, not a reason to undo a restore whose data is already back and checked.
+     */
+    private List<String> createMissingApps(BackupRun run, Manifest m, List<Entry> wanted, Private p, String host) {
+        String slug = run.slug;
+        boolean git = wanted.stream().anyMatch(e -> e.name().equals("zone-" + slug + "-forgejo-data"));
+        Set<String> there = stack.containers(slug, host).stream().map(Container::project).collect(Collectors.toSet());
+        List<String> problems = new ArrayList<>();
         for (Deployment d : stack.deployments(slug)) {
-            if (!d.running() || there.contains(d.project()) || wanted.stream().noneMatch(e -> e.project().equals(d.project()))) {
+            if (!d.running() || there.contains(d.project())) {
+                continue;
+            }
+            List<Entry> its = m.volumes().stream().filter(e -> e.project().equals(d.project())).toList();
+            boolean due = its.isEmpty() ? git
+                    : its.stream().anyMatch(wanted::contains) && its.stream().allMatch(e -> volumes.exists(host, e.name()));
+            if (!due) {
                 continue;
             }
             say(run, "starting " + d.label());
-            if (!appService.canRehome(slug, d.name(), d.channel())) {
-                p.composes().stream().filter(c -> c.app().equals(d.name()) && Channel.valueOf(c.channel()) == d.channel()).findFirst()
-                        .ifPresent(c -> render.writeAppCompose(slug, d.name(), d.channel(), c.text()));
+            try {
+                if (!appService.canRehome(slug, d.name(), d.channel())) {
+                    p.composes().stream().filter(c -> c.app().equals(d.name()) && Channel.valueOf(c.channel()) == d.channel()).findFirst()
+                            .ifPresent(c -> render.writeAppCompose(slug, d.name(), d.channel(), c.text()));
+                }
+                appService.rehome(slug, d.name(), d.channel(), true);
+            } catch (RuntimeException e) {
+                log.warn("restore of {}: {} did not start", slug, d.label(), e);
+                problems.add(d.label() + " (" + e.getMessage() + ")");
             }
-            appService.rehome(slug, d.name(), d.channel(), true);
         }
+        return problems;
     }
 
     // --- putting things right -------------------------------------------------------------------

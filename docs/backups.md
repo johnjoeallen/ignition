@@ -43,7 +43,9 @@ more than two hours, that night is skipped, and mailed.
 Restoring git also restores the credentials that belong to it. Anything newer than the backup is only in the
 `before-restore` copy afterwards.
 
-If a node lost the team entirely, tick everything: Ignition recreates the containers too. The team must exist in
+If a node lost the team entirely, tick everything: Ignition recreates the containers too, and starts the apps that
+were running. An app with no volumes comes back with git; one with a database only once that is restored. An app that
+won't start is named in the result, and can be redeployed. The team must exist in
 Ignition; a backup from a newer Forgejo than the team runs is refused.
 
 ## Restoring Ignition itself
