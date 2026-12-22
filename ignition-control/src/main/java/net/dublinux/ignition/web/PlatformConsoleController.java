@@ -40,12 +40,15 @@ public class PlatformConsoleController {
     private final TeamNameSuggester nameSuggester;
     private final net.dublinux.ignition.zone.QuotaService quotas;
     private final net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades;
+    private final net.dublinux.ignition.move.TeamMoveService moves;
 
     public PlatformConsoleController(NodeService nodes, NodeSshKey sshKey, ZoneService zones, AppService apps,
                                      ProvisioningService provisioning, CurrentUser currentUser,
                                      ZoneAccessService access, TeamNameSuggester nameSuggester,
                                      net.dublinux.ignition.zone.QuotaService quotas,
-                                     net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades) {
+                                     net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades,
+                                     net.dublinux.ignition.move.TeamMoveService moves) {
+        this.moves = moves;
         this.quotas = quotas;
         this.upgrades = upgrades;
         this.nodes = nodes;
@@ -108,6 +111,9 @@ public class PlatformConsoleController {
                     .filter(e -> e.getValue().state().active() || !e.getValue().acknowledged())
                     .map(Map.Entry::getKey).findFirst().orElse("");
             model.addAttribute("openUpgrade", openUpgrade);
+            Map<String, net.dublinux.ignition.move.TeamMove> lastMove = new java.util.LinkedHashMap<>();
+            zoneList.forEach(z -> moves.last(z.slug()).ifPresent(m -> lastMove.put(z.slug(), m)));
+            model.addAttribute("lastMove", lastMove);
             model.addAttribute("upgradable", upgradable);
             model.addAttribute("lastUpgrade", lastUpgrade);
         }
@@ -249,25 +255,75 @@ public class PlatformConsoleController {
             return "redirect:/?m=" + enc("can't destroy " + slug + " while its git is being upgraded");
         }
         try {
-            zones.destroy(slug, false);
+            zones.destroy(slug);
             return "redirect:/?m=" + slug + "+destroyed";
         } catch (RuntimeException e) {
             return "redirect:/?m=" + enc(e.getMessage());
         }
     }
 
-    @PostMapping("/teams/{slug}/move")
-    public String moveZone(@PathVariable String slug, @RequestParam String node) {
-        if (upgrades.running(slug)) {
-            return "redirect:/?m=" + enc("can't move " + slug + " while its git is being upgraded");
-        }
+    // --- moving a team to another node (JSON, for the dialog in team-move.js) ---
+
+    /** What the move would copy, and anything in its way. Changes nothing. */
+    @GetMapping("/teams/{slug}/move/preflight")
+    @ResponseBody
+    public ResponseEntity<Object> movePreflight(@PathVariable String slug, @RequestParam String node) {
         try {
-            zones.prepareMove(slug, node.strip());
-            provisioning.submit(slug, node.strip(), "", null);
-            return "redirect:/?m=moving+" + slug + "+to+" + node.strip();
+            return ResponseEntity.ok(moves.preflight(slug, node.strip()));
         } catch (RuntimeException e) {
-            return "redirect:/?m=" + enc(e.getMessage());
+            return refused(e);
         }
+    }
+
+    @PostMapping("/teams/{slug}/move")
+    @ResponseBody
+    public ResponseEntity<Object> moveZone(@PathVariable String slug, @RequestParam String node) {
+        return moveAction(() -> moves.start(slug, node.strip()));
+    }
+
+    @GetMapping("/teams/{slug}/move/progress")
+    @ResponseBody
+    public ResponseEntity<net.dublinux.ignition.move.TeamMoveService.Progress> moveProgress(@PathVariable String slug) {
+        return moves.progress(slug).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+    }
+
+    @PostMapping("/teams/{slug}/move/cancel")
+    @ResponseBody
+    public ResponseEntity<Object> cancelMove(@PathVariable String slug) {
+        return moveAction(() -> moves.cancel(slug));
+    }
+
+    /** Go back to the untouched copy on the old node. */
+    @PostMapping("/teams/{slug}/move/revert")
+    @ResponseBody
+    public ResponseEntity<Object> revertMove(@PathVariable String slug) {
+        return moveAction(() -> moves.revert(slug));
+    }
+
+    /** The move is good: delete the copy that isn't live. {@code name} is the team's name, typed. */
+    @PostMapping("/teams/{slug}/move/confirm")
+    @ResponseBody
+    public ResponseEntity<Object> confirmMove(@PathVariable String slug, @RequestParam(defaultValue = "") String name) {
+        return moveAction(() -> moves.confirm(slug, name));
+    }
+
+    @PostMapping("/teams/{slug}/move/retry")
+    @ResponseBody
+    public ResponseEntity<Object> retryMove(@PathVariable String slug) {
+        return moveAction(() -> moves.retry(slug));
+    }
+
+    private static ResponseEntity<Object> moveAction(Runnable action) {
+        try {
+            action.run();
+            return ResponseEntity.ok(Map.of("ok", true));
+        } catch (RuntimeException e) {
+            return refused(e);
+        }
+    }
+
+    private static ResponseEntity<Object> refused(RuntimeException e) {
+        return ResponseEntity.status(409).body(Map.of("ok", false, "message", String.valueOf(e.getMessage())));
     }
 
     /** Platform admin: a team's CPU / memory limits (blank = platform default). */
@@ -390,6 +446,11 @@ public class PlatformConsoleController {
     @PostMapping("/nodes/{name}/delete")
     public String delete(@PathVariable String name, Model model) {
         try {
+            var kept = moves.keptOn(name);
+            if (kept.isPresent()) {
+                throw new IllegalStateException(name + " still holds the copy of " + kept.get()
+                        + " from its last move — confirm that move first");
+            }
             nodes.remove(name);
             return "redirect:/nodes?m=" + name + "+removed";
         } catch (RuntimeException e) {

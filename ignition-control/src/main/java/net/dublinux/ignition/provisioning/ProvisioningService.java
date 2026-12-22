@@ -91,6 +91,13 @@ public class ProvisioningService {
         this.quotaService = quotaService;
     }
 
+    private net.dublinux.ignition.move.MoveLock moveLock = net.dublinux.ignition.move.MoveLock.none();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMoveLock(net.dublinux.ignition.move.MoveLock moveLock) {
+        this.moveLock = moveLock;
+    }
+
     public enum State { RUNNING, DONE, FAILED }
 
     public record Status(State state, String message, Instant at) {}
@@ -112,13 +119,22 @@ public class ProvisioningService {
      * {@code creator} becomes the zone's {@code ZONE_ADMIN} the moment it's
      * created (a platform admin, so also gets in via {@code PLATFORM_ADMIN} —
      * this just means they show up in the team's own member list too, and can
-     * hand admin off). {@code null} on a re-provision (move) of an existing
-     * zone — membership is untouched then.
+     * hand admin off). {@code null} on a re-provision of an existing
+     * zone — membership is untouched then. An existing zone is only ever
+     * re-provisioned on the node it is on: anything else would start it empty
+     * next to its real data ({@code TeamMoveService} is how a team changes node).
      */
     public void submit(String slug, String nodeOverride, String label, UUID creator) {
         if (!SLUG.matcher(slug).matches()) {
             throw new IllegalArgumentException("slug must be [a-z0-9-], 2–40 chars, no leading/trailing dash");
         }
+        zones.find(slug).ifPresent(z -> {
+            if (nodeOverride != null && !nodeOverride.isBlank() && !nodeOverride.equals(z.node())) {
+                throw new IllegalStateException("team " + slug + " already exists on " + z.node()
+                        + " — use Move on the Teams page to change its node");
+            }
+            moveLock.requireSettled(slug, "re-provision");
+        });
         status(slug).ifPresent(s -> {
             if (s.state() == State.RUNNING) {
                 throw new IllegalStateException("zone " + slug + " is already being provisioned");
@@ -126,7 +142,7 @@ public class ProvisioningService {
         });
         setStatus(slug, State.RUNNING, "queued");
         pool.submit(() -> {
-            try {
+            try (var hold = moveLock.enter(slug)) {
                 String node = provision(slug, nodeOverride, label, creator);
                 setStatus(slug, State.DONE, "provisioned on " + node);
             } catch (RuntimeException e) {
@@ -159,8 +175,6 @@ public class ProvisioningService {
             zone.setForgejoImage(props.getForgejo().targetImage());   // a new team starts on the current LTS
             zone.setRunnerImage(props.getForgejo().getRunnerImage());
             zone.setRepoDefaultPublic(!props.isPrivateRepos());   // platform default for a new team
-        } else {
-            zone.setNode(node);
         }
         zone.touch();
         zone = zones.save(zone);

@@ -31,6 +31,13 @@ public class QuotaService {
         this.docker = docker;
     }
 
+    private net.dublinux.ignition.move.MoveLock moveLock = net.dublinux.ignition.move.MoveLock.none();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMoveLock(net.dublinux.ignition.move.MoveLock moveLock) {
+        this.moveLock = moveLock;
+    }
+
     /** The platform-wide defaults ({@code ignition.quotas.*}). */
     public ZoneLimits defaults() {
         var q = props.getQuotas();
@@ -52,6 +59,12 @@ public class QuotaService {
      */
     public void apply(String slug, ZoneLimits wanted) {
         wanted.validated();
+        try (var hold = moveLock.enter(slug)) {
+            doApply(slug, wanted);
+        }
+    }
+
+    private void doApply(String slug, ZoneLimits wanted) {
         Zone zone = zones.find(slug).orElseThrow(() -> new IllegalArgumentException("no such team: " + slug));
         Node node = nodes.findById(zone.node()).orElseThrow(() -> new IllegalStateException("node missing: " + zone.node()));
         if (wanted.stackCpus() > node.cpus() || wanted.stackMemGb() > node.memGb()) {

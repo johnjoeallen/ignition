@@ -73,7 +73,7 @@ public class RosterController {
                 continue;
             }
             try {
-                zones.destroy(slug, false);
+                zones.destroy(slug);
                 report.add(slug + " — destroyed");
             } catch (RuntimeException e) {
                 report.add(slug + " — " + e.getMessage());

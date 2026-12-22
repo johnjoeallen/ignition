@@ -19,7 +19,11 @@ public class Zone {
     @Id
     private String slug;
 
-    @Column(name = "node_name", nullable = false)
+    /**
+     * Not updatable through the entity: only a finished copy changes it ({@code MoveStore.switchNode}), so a
+     * stale Zone saved by another request can't send a team back to a node its data has left.
+     */
+    @Column(name = "node_name", nullable = false, updatable = false)
     private String node;
 
     @Column(name = "base_domain", nullable = false)

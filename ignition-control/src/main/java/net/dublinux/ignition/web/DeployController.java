@@ -43,6 +43,8 @@ public class DeployController {
             return ResponseEntity.ok(Map.of(
                     "ok", true, "zone", r.zone(), "app", r.app(),
                     "deploy_id", r.deployId(), "url", r.url()));
+        } catch (net.dublinux.ignition.move.MoveLock.TeamIsMoving e) {
+            return ResponseEntity.status(503).body(Map.of("error", e.getMessage()));   // CI's curl retries a 503
         } catch (net.dublinux.ignition.app.ComposeSpecException e) {
             return err(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
         } catch (IllegalArgumentException e) {

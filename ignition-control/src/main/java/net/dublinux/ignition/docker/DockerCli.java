@@ -82,6 +82,103 @@ public class DockerCli {
         return run(cmd, null, timeoutSeconds);
     }
 
+    /**
+     * {@code docker [-H from] <fromArgs> | docker [-H to] <toArgs>}, through this process. Ok only if
+     * <em>both</em> ends succeed. {@code progress} gets the bytes passed so far; if nothing passes for
+     * {@code stall} both ends are killed. There is no limit on the total time.
+     */
+    public Result pipe(String fromHost, List<String> fromArgs, String toHost, List<String> toArgs,
+                       java.util.function.LongConsumer progress, java.time.Duration stall) {
+        Process from = null;
+        Process to = null;
+        var stop = new java.util.concurrent.atomic.AtomicBoolean();
+        var stalled = new java.util.concurrent.atomic.AtomicBoolean();
+        try {
+            from = new ProcessBuilder(command(fromHost, fromArgs)).start();
+            to = new ProcessBuilder(command(toHost, toArgs)).start();
+            from.getOutputStream().close();
+            final Process src = from;
+            final Process dst = to;
+            var srcErr = java.util.concurrent.CompletableFuture.supplyAsync(() -> text(src.getErrorStream()));
+            var dstErr = java.util.concurrent.CompletableFuture.supplyAsync(() -> text(dst.getErrorStream()));
+            var dstOut = java.util.concurrent.CompletableFuture.supplyAsync(() -> text(dst.getInputStream()));
+            var last = new java.util.concurrent.atomic.AtomicLong(System.nanoTime());
+            Thread.ofVirtual().name("docker-pipe-watch").start(() -> {
+                while (!stop.get()) {
+                    if (System.nanoTime() - last.get() > stall.toNanos()) {
+                        stalled.set(true);
+                        src.destroyForcibly();
+                        dst.destroyForcibly();
+                        return;
+                    }
+                    try {
+                        Thread.sleep(500);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            });
+            String broken = "";
+            long total = 0;
+            byte[] buf = new byte[1 << 16];
+            try (var in = from.getInputStream(); var out = to.getOutputStream()) {
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, n);
+                    total += n;
+                    last.set(System.nanoTime());
+                    progress.accept(total);
+                }
+            } catch (IOException e) {
+                broken = "the stream broke: " + e.getMessage();
+                from.destroy();
+            }
+            // the receiver still has to write out what it buffered
+            int a = from.waitFor();
+            int b = to.waitFor();
+            stop.set(true);
+            if (stalled.get()) {
+                return new Result(-1, dstOut.join(), "nothing was transferred for " + stall.toMinutes() + " minutes");
+            }
+            if (a == 0 && b == 0 && broken.isEmpty()) {
+                return new Result(0, dstOut.join(), "");
+            }
+            return new Result(a != 0 ? a : b != 0 ? b : -1, dstOut.join(),
+                    (broken + " reading: " + srcErr.join().strip() + " writing: " + dstErr.join().strip()).strip());
+        } catch (IOException e) {
+            return new Result(-1, "", "docker not runnable: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Result(-1, "", "interrupted");
+        } finally {
+            stop.set(true);
+            if (from != null) {
+                from.destroy();
+            }
+            if (to != null) {
+                to.destroy();
+            }
+        }
+    }
+
+    private static List<String> command(String dockerHost, List<String> args) {
+        List<String> cmd = new ArrayList<>();
+        cmd.add("docker");
+        if (dockerHost != null && !dockerHost.isBlank() && !dockerHost.equals("local")) {
+            cmd.add("-H");
+            cmd.add(dockerHost);
+        }
+        cmd.addAll(args);
+        return cmd;
+    }
+
+    private static String text(java.io.InputStream in) {
+        try {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     private Result run(List<String> cmd, String stdin) {
         return run(cmd, stdin, DEFAULT_TIMEOUT_S);
     }

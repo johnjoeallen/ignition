@@ -387,4 +387,18 @@ class AppComposeBuilderTest {
         org.junit.jupiter.api.Assertions.assertEquals("Thu, 01 Jan 1970 00:00:00 GMT",
                 labels.get("traefik.http.middlewares." + project + "-fresh.headers.customresponseheaders.Expires"));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"{external: true}", "{name: zone-other-forgejo-data}", "{driver: nfs}",
+            "{driver_opts: {type: none, o: bind, device: /}}"})
+    void aVolumeThatReachesOutsideTheAppIsRejected(String def) {
+        var p = new net.dublinux.ignition.config.IgnitionProperties();
+        p.setBaseDomain("ignition.example");
+        String yaml = "services: {web: {labels: {ignition.web: 'true'}, volumes: ['d:/d']}}\nvolumes: {d: %s}\n";
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new AppComposeBuilder(p).build("z", "a", Channel.RELEASE,
+                "git.z.ignition.example/z/a:v1", 8080, yaml.formatted(def), null, java.util.Map.of(), false, "app-z-a"))
+                .isInstanceOf(ComposeSpecException.class).hasMessageContaining("isn't allowed");
+        new AppComposeBuilder(p).build("z", "a", Channel.RELEASE, "git.z.ignition.example/z/a:v1", 8080,
+                yaml.formatted("{driver: local, labels: {x: y}}"), null, java.util.Map.of(), false, "app-z-a");
+    }
 }

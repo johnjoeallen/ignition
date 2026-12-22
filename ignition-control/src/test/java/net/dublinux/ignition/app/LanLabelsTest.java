@@ -92,6 +92,24 @@ class LanLabelsTest {
         }
     }
 
+    /** A move re-routes the stack that was deployed: the same result as deploying it on the other node. */
+    @Test
+    void relabellingForAnotherNodeEqualsDeployingThere() {
+        String yaml = "services:\n  web:\n    build: .\n    ports: ['3000']\n    labels: {ignition.web: 'true', ignition.health.path: /up}\n"
+                + "  db:\n    image: postgres:17\n    volumes: ['pg:/var/lib/postgresql/data']\n";
+        for (boolean lanOnly : new boolean[] {false, true}) {
+            String[] on = new String[2];
+            for (int i = 0; i < 2; i++) {
+                on[i] = builder("lan.example").build("z", "tokens", Channel.RELEASE, "git.z.ignition.example/z/tokens:v1", 8080,
+                        yaml, "A=b", Map.of("S", "x"), i == 1, "app-z-old", lanOnly);
+            }
+            for (int i = 0; i < 2; i++) {
+                String moved = builder("lan.example").relabel(on[i], "z", "tokens", Channel.RELEASE, i == 0, "app-z-old", lanOnly, false);
+                assertThat((Object) new Yaml().load(moved)).isEqualTo(new Yaml().load(on[1 - i]));
+            }
+        }
+    }
+
     @Test
     void lanOnlyWithNoLanDomainIsRefusedNotSilentlyPublic() {
         assertThatThrownBy(() -> labels("", Channel.RELEASE, false, true))

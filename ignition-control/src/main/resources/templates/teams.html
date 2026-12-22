@@ -53,7 +53,15 @@
                       th:text="${myRoles.get(z.slug).name() == 'ZONE_ADMIN'} ? 'admin' : 'member'">member</span>
                 <span class="text-body-secondary" th:if="${myRoles.get(z.slug) == null}">—</span>
               </td>
-              <td th:text="${z.node}">node-1</td>
+              <td><span th:text="${z.node}">node-1</span>
+                <th:block th:if="${isPlatformAdmin}" th:with="mv=${lastMove == null ? null : lastMove.get(z.slug)}">
+                  <a href="#" th:if="${mv != null and mv.state.active()}" class="badge text-bg-primary text-decoration-none"
+                     th:attr="data-move-progress=${z.slug}">moving…</a>
+                  <a href="#" th:if="${mv != null and !mv.state.active() and mv.keptNode != null}" class="badge text-bg-warning text-decoration-none"
+                     th:attr="data-move-progress=${z.slug}" th:title="${mv.message}" th:text="|copy kept on ${mv.keptNode} — confirm|">confirm</a>
+                  <a href="#" th:if="${mv != null and mv.state.name() == 'ROLLBACK_FAILED'}" class="badge text-bg-danger text-decoration-none"
+                     th:attr="data-move-progress=${z.slug}" th:title="${mv.message}">move needs attention</a>
+                </th:block></td>
               <td th:text="|${z.zoneCpus}cpu / ${z.zoneMemGb}g|">5cpu/8g</td>
               <td th:with="p=${provisioning.get(z.slug)}">
                 <span class="text-body-secondary" th:if="${p == null}">—</span>
@@ -118,10 +126,15 @@
                             th:text="${z.mirrorAllowed} ? 'GitHub: allowed' : 'GitHub: off'">GitHub</button>
                   </form>
                   <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
+                  <th:block th:with="mv=${lastMove == null ? null : lastMove.get(z.slug)}">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" th:if="${mv != null}"
+                          th:attr="data-move-progress=${z.slug}">Last move</button>
                   <button type="button" class="btn btn-sm btn-outline-secondary" data-move-open
+                          th:with="open=${mv != null and (mv.state.active() or mv.keptNode != null or mv.state.name() == 'ROLLBACK_FAILED')}"
                           th:attr="data-move-team=${z.slug}, data-move-from=${z.node}"
-                          th:disabled="${nodeRows.size() < 2}"
-                          th:title="${nodeRows.size() < 2} ? 'there is no other node to move to' : 'Move this team to another node'">Move…</button>
+                          th:disabled="${nodeRows.size() < 2 or open}"
+                          th:title="${nodeRows.size() < 2} ? 'there is no other node to move to' : (${open} ? 'finish the last move first' : 'Move this team to another node')">Move…</button>
+                  </th:block>
                   <form method="post" th:action="@{'/teams/' + ${z.slug} + '/destroy'}" class="d-inline"
                         onsubmit="return confirm('Destroy team ' + this.action.split('/teams/')[1].split('/')[0] + ' and every app it deployed?')">
                     <button class="btn btn-sm btn-outline-danger">Destroy</button>
@@ -170,10 +183,10 @@
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cancel"></button>
             </div>
             <div class="modal-body">
-              <div class="alert alert-warning small">
-                Moving tears the team's stack down on <b id="mvFrom"></b> — its Forgejo data and every app's
-                containers and volumes — and rebuilds it empty on the node you pick. Git data does not follow.
-              </div>
+              <p class="small text-body-secondary">
+                The team's git and every app volume are copied to the node you pick and compared, file by file. The team is
+                down while that happens. <b id="mvFrom"></b> keeps everything, stopped, until you confirm the move.
+              </p>
               <div class="list-group" id="mvNodes">
                 <label class="list-group-item d-flex align-items-center gap-3" th:each="r : ${nodeRows}"
                        th:attr="data-node=${r.node.name}">
@@ -187,12 +200,41 @@
                   </span>
                 </label>
               </div>
+              <div id="mvPlan" class="small mt-3"></div>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
               <button type="submit" class="btn btn-accent" id="mvGo" disabled>Move team</button>
             </div>
           </form>
+        </div>
+      </div>
+      <div th:if="${isPlatformAdmin}" class="modal fade" id="moveProgress" data-bs-backdrop="static" tabindex="-1" aria-labelledby="mpTitle">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title" id="mpTitle">Moving team</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Hide" title="Hide this panel — the move carries on"></button>
+            </div>
+            <div class="modal-body">
+              <ul class="list-group" id="mpSteps"></ul>
+              <div id="mpResult" class="alert mt-3 mb-0 d-none" role="status"></div>
+              <div id="mpConfirm" class="border rounded p-3 mt-3 d-none">
+                <label class="form-label small" for="mpName">When you're sure the team works, type <b id="mpTeam"></b> to delete the copy on
+                  <b id="mpKept"></b>. This can't be undone.</label>
+                <div class="d-flex gap-2">
+                  <input class="form-control form-control-sm" id="mpName" autocomplete="off" spellcheck="false">
+                  <button type="button" class="btn btn-sm btn-danger text-nowrap" id="mpDelete" disabled>Confirm move</button>
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-warning d-none" id="mpCancel">Cancel move</button>
+              <button type="button" class="btn btn-outline-warning d-none" id="mpRevert">Go back</button>
+              <button type="button" class="btn btn-outline-warning d-none" id="mpRetry">Try again</button>
+              <button type="button" class="btn btn-accent" data-bs-dismiss="modal">Close</button>
+            </div>
+          </div>
         </div>
       </div>
       <script th:if="${isPlatformAdmin}" src="/js/team-move.js"></script>

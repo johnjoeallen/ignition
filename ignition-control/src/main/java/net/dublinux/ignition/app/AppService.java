@@ -82,6 +82,49 @@ public class AppService {
         this.secrets = secrets;
     }
 
+    private net.dublinux.ignition.move.MoveLock moveLock = net.dublinux.ignition.move.MoveLock.none();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMoveLock(net.dublinux.ignition.move.MoveLock moveLock) {
+        this.moveLock = moveLock;
+    }
+
+    /** Is there a rendered compose file to {@link #rehome} this deployment from? */
+    public boolean canRehome(String slug, String name, Channel channel) {
+        return java.nio.file.Files.exists(render.appComposePath(slug, name, channel));
+    }
+
+    /**
+     * The team now lives on another node: route this deployment for it, and (with {@code start}) bring it up
+     * there. Works from the compose file of the last deploy, not the repo, so what comes up is exactly what ran
+     * before; a stopped app only gets its file rewritten, and Start later creates its containers from that.
+     */
+    public void rehome(String slug, String name, Channel channel, boolean start) {
+        Zone z = zones.find(slug).orElseThrow(() -> new IllegalArgumentException("no such zone: " + slug));
+        String project = projects.of(slug, name, channel);
+        Path file = render.appComposePath(slug, name, channel);
+        String before;
+        try {
+            before = java.nio.file.Files.readString(file);
+        } catch (java.io.IOException e) {
+            throw new DeployException("its rendered compose file can't be read — redeploy it");
+        }
+        boolean internal = nodes.findById(z.node()).map(net.dublinux.ignition.node.Node::internalOnly).orElse(false);
+        render.writeAppCompose(slug, name, channel, composeBuilder.relabel(before, slug, name, channel, internal,
+                project, lan.lanOnly(slug, name), lan.publicOnly(slug, name)));
+        if (!start) {
+            return;
+        }
+        if (!registryLogin(z)) {
+            throw new DeployException("the node can't sign in to the team's registry yet");
+        }
+        DockerCli.Result r = docker.composeUp(dockerHost(z), project, file.toString());
+        if (!r.ok()) {
+            throw new DeployException("compose up failed: " + firstLine(r.stderr()));
+        }
+        snapshots.clear();
+    }
+
     public List<DeployedApp> list() {
         return apps.findAllOrdered();
     }
@@ -108,6 +151,13 @@ public class AppService {
      */
     public DeployResult deploy(String slug, String name, String image, int port,
                                Channel channel, String ref, String sourceRepo) {
+        try (var hold = moveLock.enter(slug)) {
+            return doDeploy(slug, name, image, port, channel, ref, sourceRepo);
+        }
+    }
+
+    private DeployResult doDeploy(String slug, String name, String image, int port,
+                                  Channel channel, String ref, String sourceRepo) {
         Zone z = zones.find(slug)
                 .orElseThrow(() -> new IllegalArgumentException("no such zone: " + slug));
         if (!NAME.matcher(name).matches()) {
@@ -190,6 +240,12 @@ public class AppService {
      * leave a multi-service app's DB volume behind.
      */
     public void undeploy(String slug, String name, Channel channel) {
+        try (var hold = moveLock.enter(slug)) {
+            doUndeploy(slug, name, channel);
+        }
+    }
+
+    private void doUndeploy(String slug, String name, Channel channel) {
         boolean known = channel == Channel.DEV
                 ? devApps.findByZoneAndName(slug, name).isPresent()
                 : apps.findByZoneAndName(slug, name).isPresent();
@@ -367,6 +423,12 @@ public class AppService {
      * </ul>
      */
     private void lifecycle(String slug, String name, Channel channel, String verb) {
+        try (var hold = moveLock.enter(slug)) {
+            doLifecycle(slug, name, channel, verb);
+        }
+    }
+
+    private void doLifecycle(String slug, String name, Channel channel, String verb) {
         Zone z = zones.find(slug).orElse(null);
         String host = dockerHost(z);
         String project = projects.of(slug, name, channel);

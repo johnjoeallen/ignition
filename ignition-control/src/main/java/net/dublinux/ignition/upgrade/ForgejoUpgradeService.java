@@ -111,6 +111,13 @@ public class ForgejoUpgradeService {
         this.upgrades = upgrades;
     }
 
+    private net.dublinux.ignition.move.MoveLock moveLock = net.dublinux.ignition.move.MoveLock.none();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMoveLock(net.dublinux.ignition.move.MoveLock moveLock) {
+        this.moveLock = moveLock;
+    }
+
     // --- what the console shows ---------------------------------------------------------------
 
     /** Is an upgrade on offer for this team, and if not, why not. */
@@ -159,6 +166,7 @@ public class ForgejoUpgradeService {
     /** Validates and queues an upgrade; the work happens on the worker thread. Returns the run's id. */
     public java.util.UUID start(String slug) {
         Zone zone = zones.find(slug).orElseThrow(() -> new IllegalArgumentException("no such team: " + slug));
+        moveLock.requireSettled(slug, "upgrade");   // the copy a move keeps must stay on the version it was copied at
         Availability a = availability(zone);
         if (!a.available()) {
             throw new IllegalStateException("no upgrade available for " + slug + ": " + a.reason());

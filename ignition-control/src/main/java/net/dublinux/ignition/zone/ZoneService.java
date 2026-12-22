@@ -34,7 +34,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Zone lifecycle + the zone-admin surface. Provisioning lives in
- * {@code ProvisioningService}; this covers destroy / move and the console
+ * {@code ProvisioningService}; this covers destroy and the console
  * actions (proxied Forgejo admin API, or a project-scoped {@code docker
  * compose}).
  */
@@ -99,12 +99,25 @@ public class ZoneService {
 
     // --- destroy / move ----------------------------------------------------
 
+    private net.dublinux.ignition.move.MoveLock moveLock = net.dublinux.ignition.move.MoveLock.none();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMoveLock(net.dublinux.ignition.move.MoveLock moveLock) {
+        this.moveLock = moveLock;
+    }
+
     /**
-     * Tear down a zone's stack and every app it deployed, on its node. With
-     * {@code keepState} the {@code zone} row and its Traefik router are left in
-     * place (used by {@link #prepareMove}).
+     * Tear down a zone's stack and every app it deployed, on its node, volumes included. Refused while a move
+     * is unfinished: the other node still holds a copy, which would be left with nothing pointing at it.
      */
-    public void destroy(String slug, boolean keepState) {
+    public void destroy(String slug) {
+        moveLock.requireSettled(slug, "destroy");
+        try (var hold = moveLock.enter(slug)) {
+            doDestroy(slug);
+        }
+    }
+
+    private void doDestroy(String slug) {
         Zone zone = zones.find(slug)
                 .orElseThrow(() -> new IllegalArgumentException("no such zone: " + slug));
         String dockerHost = dockerHost(zone);
@@ -115,23 +128,17 @@ public class ZoneService {
         for (DeployedApp app : apps.findByZone(slug)) {
             docker.compose(dockerHost, app.project() != null ? app.project() : "app-" + slug + "-" + app.name(), null,
                     "down", "-v", "--remove-orphans");
-            if (!keepState) {
-                apps.deleteByZoneAndName(slug, app.name());
-            }
+            apps.deleteByZoneAndName(slug, app.name());
         }
 
         for (var dev : devApps.findByZoneOrderByName(slug)) {
             docker.compose(dockerHost, dev.project() != null ? dev.project() : "app-" + slug + "-" + dev.name() + "-dev", null,
                     "down", "-v", "--remove-orphans");
-            if (!keepState) {
-                devApps.deleteByZoneAndName(slug, dev.name());
-            }
+            devApps.deleteByZoneAndName(slug, dev.name());
         }
 
-        if (!keepState) {
-            traefik.removeZoneRouter(slug);
-            traefik.removeZoneLan(slug);
-        }
+        traefik.removeZoneRouter(slug);
+        traefik.removeZoneLan(slug);
 
         Path compose = render.zoneCompose(zone);
         DockerCli.Result down = docker.compose(dockerHost, "zone-" + slug, compose.toString(),
@@ -149,38 +156,10 @@ public class ZoneService {
         // the Forgejo upgrade restore point is a plain volume, not part of the compose project
         docker.docker(dockerHost, List.of("volume", "rm", "-f", "zone-" + slug + "-forgejo-restore"));
 
-        if (keepState) {
-            log.info("zone {} torn down (state kept)", slug);
-        } else {
-            zones.delete(slug);                    // cascades zone_secret + app rows
-            statuses.deleteById(slug);
-            wipeWorkDir(slug);
-            log.info("zone {} destroyed", slug);
-        }
-    }
-
-    /**
-     * Teardown-keep-state, drop the per-node credentials, and point the zone at
-     * the target node. The caller then re-provisions on the target.
-     */
-    public void prepareMove(String slug, String targetNode) {
-        Zone z = zones.find(slug)
-                .orElseThrow(() -> new IllegalArgumentException("no such zone: " + slug));
-        if (nodes.findById(targetNode).isEmpty()) {
-            throw new IllegalArgumentException("no such node: " + targetNode);
-        }
-        if (targetNode.equals(z.node())) {
-            throw new IllegalStateException("zone " + slug + " is already on " + targetNode);
-        }
-        destroy(slug, true);
-        for (String s : List.of("runner-secret",
-                "forgejo_username", "forgejo_password", "forgejo_url", "forgejo_token")) {
-            zones.deleteSecret(slug, s);
-        }
+        zones.delete(slug);                    // cascades zone_secret + app rows
+        statuses.deleteById(slug);
         wipeWorkDir(slug);
-        z.setNode(targetNode);
-        zones.save(z);
-        log.info("zone {} prepared to move -> {}", slug, targetNode);
+        log.info("zone {} destroyed", slug);
     }
 
     private String dockerHost(Zone zone) {
@@ -607,9 +586,11 @@ public class ZoneService {
 
     private void applyZoneCompose(Zone zone, boolean recreateForgejo) {
         var args = recreateForgejo ? new String[] {"up", "-d", "--force-recreate", "forgejo"} : new String[] {"up", "-d"};
-        var r = docker.compose(dockerHost(zone), "zone-" + zone.slug(), render.zoneCompose(zone).toString(), args);
-        if (!r.ok()) {
-            throw new IllegalStateException("saved, but applying it to the team's git failed: " + r.stderr());
+        try (var hold = moveLock.enter(zone.slug())) {
+            var r = docker.compose(dockerHost(zone), "zone-" + zone.slug(), render.zoneCompose(zone).toString(), args);
+            if (!r.ok()) {
+                throw new IllegalStateException("saved, but applying it to the team's git failed: " + r.stderr());
+            }
         }
     }
 
@@ -1522,7 +1503,9 @@ public class ZoneService {
     // --- runner / stack (project-scoped compose) --------------------------
 
     public boolean restartRunner(String slug) {
-        return compose(slug, "restart", "runner").ok();
+        try (var hold = moveLock.enter(slug)) {
+            return compose(slug, "restart", "runner").ok();
+        }
     }
 
     public String stack(String slug) {
@@ -1558,7 +1541,7 @@ public class ZoneService {
         log.info("recreating {} zone stack(s) on start (IGN_RECREATE_ZONES_ON_START=true)", all.size());
         for (Zone zone : all) {
             String slug = zone.slug();
-            try {
+            try (var hold = moveLock.enter(slug)) {   // refused for a team that is mid-move: recovery owns it
                 Path compose = render.zoneCompose(zone);
                 String host = dockerHost(zone);
                 docker.compose(host, "zone-" + slug, compose.toString(), "down", "--remove-orphans");
