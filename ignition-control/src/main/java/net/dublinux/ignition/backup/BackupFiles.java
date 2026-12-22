@@ -15,7 +15,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The backup directory on the chosen node, reached through that node's Docker with a short-lived helper container.
+ * The backup directory: on a node, reached through that node's Docker with a short-lived helper container, or on
+ * any machine reached over SSH, which needs only a POSIX shell, coreutils and gzip.
  *
  * <pre>
  * &lt;path&gt;/.ignition-backups                       marker: without it nothing is read or written, so an unmounted disk
@@ -30,7 +31,16 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class BackupFiles {
 
-    public record Target(String host, String path) {}
+    /** A folder on a node ({@code host} is its Docker endpoint) or on an {@code ssh} machine. Exactly one is set. */
+    public record Target(String host, String ssh, String path) {
+        public static Target node(String dockerHost, String path) {
+            return new Target(dockerHost, null, path);
+        }
+
+        public static Target ssh(String destination, String path) {
+            return new Target(null, destination, path);
+        }
+    }
 
     public record Entry(String name, String project, Map<String, String> labels, long kb, String fingerprint) {}
 
@@ -46,7 +56,8 @@ public class BackupFiles {
 
     private static final Pattern PATH = Pattern.compile("(/[A-Za-z0-9][A-Za-z0-9._-]*)+");
     private static final Pattern DIR = Pattern.compile("[a-z0-9_][a-z0-9-]*[a-z0-9]?/\\d{8}-\\d{6}-(nightly|manual|before-restore)");
-    private static final String MARKER = "/b/.ignition-backups";
+    private static final String MARKER = ".ignition-backups";
+    private static final Pattern SSH = Pattern.compile("([A-Za-z_][A-Za-z0-9._-]*)@([A-Za-z0-9][A-Za-z0-9.-]*)(?::([0-9]{1,5}))?");
     private static final Duration STALL = Duration.ofMinutes(10);
 
     private final DockerCli docker;
@@ -66,6 +77,29 @@ public class BackupFiles {
         return p;
     }
 
+    static String requireSsh(String destination) {
+        String d = destination == null ? "" : destination.strip();
+        if (!SSH.matcher(d).matches()) {
+            throw new IllegalArgumentException("the machine must look like user@host or user@host:port");
+        }
+        return d;
+    }
+
+    /** The command line that runs {@code script} on the machine. */
+    static List<String> sshCommand(String destination, String script) {
+        var m = SSH.matcher(requireSsh(destination));
+        m.matches();
+        List<String> c = new ArrayList<>(List.of("ssh", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15",
+                "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=8"));
+        if (m.group(3) != null) {
+            c.addAll(List.of("-p", m.group(3)));
+        }
+        c.add(m.group(1) + "@" + m.group(2));
+        // the far side's login shell sees one quoted argument, whatever that shell is
+        c.add("exec sh -c '" + script.replace("'", "'\\''") + "'");
+        return c;
+    }
+
     static String requireDir(String dir) {
         if (dir == null || !DIR.matcher(dir).matches()) {
             throw new IllegalArgumentException("no such backup");
@@ -75,7 +109,7 @@ public class BackupFiles {
 
     /** Marks the folder as ours. It must already exist: creating it could hide a disk that isn't mounted. */
     public void adopt(Target t) {
-        must(sh(t, "touch " + MARKER + " && chmod 700 /b"), "using " + t.path());
+        must(sh(t, "touch " + MARKER + " && chmod 700 ."), "using " + t.path());
     }
 
     public void check(Target t) {
@@ -83,15 +117,22 @@ public class BackupFiles {
                 "opening the backup folder " + t.path());
     }
 
+    /** The name of an SSH target's machine. */
+    public String hostname(Target t) {
+        var r = sh(t, "hostname");
+        must(r, "asking the machine its name");
+        return r.stdout().strip();
+    }
+
     public long freeKb(Target t) {
-        var r = sh(t, "df -Pk /b | tail -1 | tr -s ' ' | cut -d' ' -f4");
+        var r = sh(t, "df -Pk . | tail -1 | tr -s ' ' | cut -d' ' -f4");
         must(r, "reading free space");
         return Long.parseLong(r.stdout().strip());
     }
 
     public List<Stored> list(Target t) {
         check(t);
-        var r = sh(t, "cd /b; for f in */*/manifest.json; do test -f \"$f\" || continue; printf '%s\\t' \"${f%/manifest.json}\"; cat \"$f\"; echo; done");
+        var r = sh(t, "for f in */*/manifest.json; do test -f \"$f\" || continue; printf '%s\\t' \"${f%/manifest.json}\"; cat \"$f\"; echo; done");
         must(r, "listing backups");
         List<Stored> out = new ArrayList<>();
         for (String line : r.stdout().split("\n")) {
@@ -106,13 +147,13 @@ public class BackupFiles {
 
     public Manifest manifest(Target t, String dir) {
         check(t);
-        var r = sh(t, "cat /b/" + requireDir(dir) + "/manifest.json");
+        var r = sh(t, "cat " + requireDir(dir) + "/manifest.json");
         must(r, "reading the backup " + dir);
         return json.readValue(r.stdout(), Manifest.class);
     }
 
     public Private secrets(Target t, String dir) {
-        var r = sh(t, "cat /b/" + requireDir(dir) + "/private.json");
+        var r = sh(t, "cat " + requireDir(dir) + "/private.json");
         must(r, "reading the backup " + dir);
         return json.readValue(r.stdout(), Private.class);
     }
@@ -122,28 +163,28 @@ public class BackupFiles {
     }
 
     public void begin(Target t, BackupRun run) {
-        must(sh(t, "umask 077; mkdir -p /b/" + partial(run)), "creating the backup folder");
+        must(sh(t, "umask 077; mkdir -p " + partial(run)), "creating the backup folder");
     }
 
     /** {@code docker <fromArgs>}'s output, stored in the unfinished backup ({@code gzip}ped here if asked). */
     public void store(Target t, BackupRun run, String file, boolean gzip, String fromHost, List<String> fromArgs, LongConsumer progress) {
-        List<String> to = args(t, true, "umask 077; " + (gzip ? "gzip -1" : "cat") + " > /b/" + partial(run) + "/" + file);
-        must(docker.pipe(fromHost, fromArgs, t.host(), to, progress, STALL), "saving " + file);
+        List<String> to = command(t, true, "umask 077; " + (gzip ? "gzip -1" : "cat") + " > " + partial(run) + "/" + file);
+        must(docker.pipeCommands(DockerCli.command(fromHost, fromArgs), to, progress, STALL), "saving " + file);
     }
 
     /** Reads a stored file through to the end: gzip's own checksum catches one that has gone bad. */
     public void test(Target t, String dir, String volume) {
-        must(sh(t, "gzip -t /b/" + requireDir(dir) + "/" + volume + ".tar.gz"), "checking the stored copy of " + volume);
+        must(sh(t, "gzip -t " + requireDir(dir) + "/" + volume + ".tar.gz"), "checking the stored copy of " + volume);
     }
 
     /** Unpacks into a volume, replacing whatever it holds. */
     public void unpack(Target t, BackupRun run, String dir, String tag, String toHost, String volume, LongConsumer progress) {
         String from = dir == null ? partial(run) : requireDir(dir);
-        List<String> read = args(t, false, "cat /b/" + from + "/" + volume + ".tar.gz");
-        must(docker.pipe(t.host(), read, toHost, List.of("run", "--rm", "-i", "--network", "none", "--label",
+        List<String> write = DockerCli.command(toHost, List.of("run", "--rm", "-i", "--network", "none", "--label",
                 "ignition.move=" + tag, "-v", volumeMount(run, dir, volume), helper, "bash", "-c",
-                "set -eo pipefail; find /v -mindepth 1 -delete; gzip -dc | tar -C /v --numeric-owner -xpf -; sync"),
-                progress, STALL), "unpacking " + volume);
+                "set -eo pipefail; find /v -mindepth 1 -delete; gzip -dc | tar -C /v --numeric-owner -xpf -; sync"));
+        must(docker.pipeCommands(command(t, false, "cat " + from + "/" + volume + ".tar.gz"), write, progress, STALL),
+                "unpacking " + volume);
     }
 
     /** Test-unpacking an unfinished backup goes to a scratch volume, never the real one. */
@@ -157,48 +198,52 @@ public class BackupFiles {
 
     /** Pipes the stored, unfinished {@code file} into {@code docker <toArgs>}. */
     public void feed(Target t, BackupRun run, String file, String toHost, List<String> toArgs) {
-        must(docker.pipe(t.host(), args(t, false, "cat /b/" + partial(run) + "/" + file), toHost, toArgs, n -> { }, STALL),
+        must(docker.pipeCommands(command(t, false, "cat " + partial(run) + "/" + file), DockerCli.command(toHost, toArgs), n -> { }, STALL),
                 "test-reading " + file);
     }
 
     /** Writes the manifest and gives the backup its final name; only now does it exist as far as anyone can see. */
     public void finish(Target t, BackupRun run, String dir, Manifest m, Private p) {
-        String at = "/b/" + partial(run);
-        var size = sh(t, "du -sb " + at + " | cut -f1");
+        String at = partial(run);
+        var size = sh(t, "du -sk " + at + " | cut -f1");
         must(size, "measuring the backup");
         var sized = new Manifest(m.format(), m.team(), m.kind(), m.createdAt(), m.node(), m.forgejoVersion(),
-                Long.parseLong(size.stdout().strip()), m.volumes());
+                Long.parseLong(size.stdout().strip()) * 1024, m.volumes());
         put(t, at + "/private.json", json.writeValueAsString(p));
         put(t, at + "/manifest.json", json.writeValueAsString(sized));
-        must(sh(t, "sync; test ! -e /b/" + requireDir(dir) + " && mv " + at + " /b/" + dir + " && sync"), "finishing the backup");
+        must(sh(t, "sync; test ! -e " + requireDir(dir) + " && mv " + at + " " + dir + " && sync"), "finishing the backup");
     }
 
     private void put(Target t, String file, String text) {
-        must(docker.docker(t.host(), args(t, true, "umask 077; cat > " + file), text), "writing " + file);
+        must(docker.exec(command(t, true, "umask 077; cat > " + file), text), "writing " + file);
     }
 
     public void discard(Target t, BackupRun run) {
-        must(sh(t, "rm -rf /b/" + partial(run)), "clearing the unfinished backup");
+        must(sh(t, "rm -rf " + partial(run)), "clearing the unfinished backup");
     }
 
     public void delete(Target t, String dir) {
         check(t);
-        must(sh(t, "rm -rf /b/" + requireDir(dir)), "deleting " + dir);
+        must(sh(t, "rm -rf " + requireDir(dir)), "deleting " + dir);
     }
 
     private DockerCli.Result sh(Target t, String script) {
-        return docker.docker(t.host(), args(t, false, script));
+        return docker.exec(command(t, false, script), null);
     }
 
-    /** {@code --mount}, not {@code -v}: a missing folder is an error rather than created on the spot. */
-    private List<String> args(Target t, boolean stdin, String script) {
+    /** The command line that runs {@code script} inside the backup folder, which must exist. */
+    private List<String> command(Target t, boolean stdin, String script) {
+        if (t.ssh() != null) {
+            return sshCommand(t.ssh(), "set -e; cd " + requirePath(t.path()) + "; " + script);
+        }
         List<String> a = new ArrayList<>(List.of("run", "--rm"));
         if (stdin) {
             a.add("-i");
         }
+        // --mount, not -v: a missing folder is an error rather than created on the spot
         a.addAll(List.of("--network", "none", "--mount", "type=bind,src=" + t.path() + ",dst=/b", helper, "bash", "-c",
-                "set -eo pipefail; " + script));
-        return a;
+                "set -eo pipefail; cd /b; " + script));
+        return DockerCli.command(t.host(), a);
     }
 
     private static void must(DockerCli.Result r, String what) {

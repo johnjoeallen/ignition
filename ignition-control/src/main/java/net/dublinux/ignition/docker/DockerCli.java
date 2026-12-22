@@ -89,13 +89,19 @@ public class DockerCli {
      */
     public Result pipe(String fromHost, List<String> fromArgs, String toHost, List<String> toArgs,
                        java.util.function.LongConsumer progress, java.time.Duration stall) {
+        return pipeCommands(command(fromHost, fromArgs), command(toHost, toArgs), progress, stall);
+    }
+
+    /** {@link #pipe} between any two commands, for an end that isn't Docker (backups over SSH). */
+    public Result pipeCommands(List<String> fromCommand, List<String> toCommand,
+                               java.util.function.LongConsumer progress, java.time.Duration stall) {
         Process from = null;
         Process to = null;
         var stop = new java.util.concurrent.atomic.AtomicBoolean();
         var stalled = new java.util.concurrent.atomic.AtomicBoolean();
         try {
-            from = new ProcessBuilder(command(fromHost, fromArgs)).start();
-            to = new ProcessBuilder(command(toHost, toArgs)).start();
+            from = new ProcessBuilder(fromCommand).start();
+            to = new ProcessBuilder(toCommand).start();
             from.getOutputStream().close();
             final Process src = from;
             final Process dst = to;
@@ -160,7 +166,13 @@ public class DockerCli {
         }
     }
 
-    private static List<String> command(String dockerHost, List<String> args) {
+    /** Runs any command, with {@code stdin} if given. */
+    public Result exec(List<String> command, String stdin) {
+        return run(command, stdin);
+    }
+
+    /** The {@code docker} command line for a daemon. */
+    public static List<String> command(String dockerHost, List<String> args) {
         List<String> cmd = new ArrayList<>();
         cmd.add("docker");
         if (dockerHost != null && !dockerHost.isBlank() && !dockerHost.equals("local")) {

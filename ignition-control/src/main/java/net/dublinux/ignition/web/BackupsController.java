@@ -26,8 +26,11 @@ public class BackupsController {
     private final BackupService backups;
     private final NodeRepository nodes;
     private final ZoneRepository zones;
+    private final net.dublinux.ignition.node.NodeSshKey sshKey;
 
-    public BackupsController(BackupService backups, NodeRepository nodes, ZoneRepository zones) {
+    public BackupsController(BackupService backups, NodeRepository nodes, ZoneRepository zones,
+                             net.dublinux.ignition.node.NodeSshKey sshKey) {
+        this.sshKey = sshKey;
         this.backups = backups;
         this.nodes = nodes;
         this.zones = zones;
@@ -37,6 +40,7 @@ public class BackupsController {
     public String page(Model model) {
         var settings = backups.settings().orElse(null);
         model.addAttribute("settings", settings);
+        model.addAttribute("sshPublicKey", sshKey.publicKeyText());
         model.addAttribute("nodes", nodes.findAll());
         model.addAttribute("teams", zones.findAll().stream().map(Zone::slug).sorted().toList());
         model.addAttribute("serverZone", BackupService.serverZone());
@@ -53,9 +57,10 @@ public class BackupsController {
     }
 
     @PostMapping("/backups/settings")
-    public String configure(@RequestParam String node, @RequestParam String path,
+    public String configure(@RequestParam(defaultValue = "") String node, @RequestParam(defaultValue = "") String ssh,
+                            @RequestParam String path,
                             @RequestParam(required = false) String nightlyAt, @RequestParam(defaultValue = "7") int keep) {
-        return act("saved", () -> backups.configure(node, path, nightlyAt, keep));
+        return act("saved", () -> backups.configure(node, ssh, path, nightlyAt, keep));
     }
 
     /** {@code team} is a slug, {@code _platform}, or blank for everything. */

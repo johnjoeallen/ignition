@@ -131,20 +131,37 @@ public class BackupService {
         return store.settings();
     }
 
-    /** Checks the folder before saving, so a wrong path is found now and not at night. */
-    public synchronized void configure(String node, String path, String nightlyAt, int keep) {
+    /**
+     * Checks the folder before saving, so a wrong path is found now and not at night. Give a {@code node} or an
+     * {@code ssh} machine ({@code user@host[:port]}), not both.
+     */
+    public synchronized void configure(String node, String ssh, String path, String nightlyAt, int keep) {
         requireIdle();
-        Node n = nodes.findById(node).orElseThrow(() -> new IllegalArgumentException("no such node: " + node));
+        String n = node == null || node.isBlank() ? null : node.strip();
+        String remote = ssh == null || ssh.isBlank() ? null : BackupFiles.requireSsh(ssh);
+        if ((n == null) == (remote == null)) {
+            throw new IllegalArgumentException("choose a node or give a machine over SSH, one of the two");
+        }
         String p = BackupFiles.requirePath(path);
         if (keep < 1 || keep > 365) {
             throw new IllegalArgumentException("keep between 1 and 365 nightly backups");
         }
         LocalTime at = nightlyAt == null || nightlyAt.isBlank() ? null : LocalTime.parse(nightlyAt.strip());
-        volumes.prepare(n.dockerHost());
-        files.adopt(new Target(n.dockerHost(), p));
+        Target t = target(n, remote, p);
+        if (remote == null) {
+            volumes.prepare(t.host());
+        }
+        files.adopt(t);
         // a time already past today means tomorrow, not right now
         LocalDate done = at != null && !LocalTime.now().isBefore(at) ? LocalDate.now() : null;
-        store.save(new Settings(node, p, at == null ? null : at.toString(), keep, done));
+        store.save(new Settings(n, remote, p, at == null ? null : at.toString(), keep, done));
+    }
+
+    private Target target(String node, String ssh, String path) {
+        if (ssh != null) {
+            return Target.ssh(ssh, path);
+        }
+        return Target.node(nodes.findById(node).orElseThrow(() -> new IllegalArgumentException("no such node: " + node)).dockerHost(), path);
     }
 
     private void requireIdle() {
@@ -155,14 +172,17 @@ public class BackupService {
 
     private Target target() {
         Settings s = store.settings().orElseThrow(() -> new IllegalStateException("choose where backups go first"));
-        return new Target(nodes.findById(s.node()).orElseThrow().dockerHost(), s.path());
+        return target(s.node(), s.ssh(), s.path());
     }
 
     /** Teams living on the very machine that holds the backups: they would be lost together. */
     public List<String> sameMachine() {
         try {
-            String at = daemonId(target().host());
-            Set<String> here = nodes.findAll().stream().filter(n -> daemonId(n.dockerHost()).equals(at)).map(Node::name)
+            Target t = target();
+            // over SSH there is no daemon to ask, so compare the machine's name with the one each daemon reports
+            String field = t.ssh() == null ? "{{.ID}}" : "{{.Name}}";
+            String at = t.ssh() == null ? daemon(t.host(), field) : files.hostname(t);
+            Set<String> here = nodes.findAll().stream().filter(n -> daemon(n.dockerHost(), field).equals(at)).map(Node::name)
                     .collect(Collectors.toSet());
             return zones.findAll().stream().filter(z -> here.contains(z.node())).map(Zone::slug).toList();
         } catch (RuntimeException e) {
@@ -170,8 +190,8 @@ public class BackupService {
         }
     }
 
-    private String daemonId(String host) {
-        var r = docker.docker(host, List.of("info", "-f", "{{.ID}}"));
+    private String daemon(String host, String field) {
+        var r = docker.docker(host, List.of("info", "-f", field));
         return r.ok() ? r.stdout().strip() : "unreachable " + host;
     }
 
@@ -184,7 +204,7 @@ public class BackupService {
     }
 
     public boolean usesNode(String node) {
-        return store.settings().filter(s -> s.node().equals(node)).isPresent();
+        return store.settings().filter(s -> node.equals(s.node())).isPresent();
     }
 
     // --- asking for work ------------------------------------------------------------------------
@@ -273,7 +293,7 @@ public class BackupService {
         if (now.isBefore(at)) {
             return;
         }
-        store.save(new Settings(s.node(), s.path(), s.nightlyAt(), s.keep(), today));
+        store.save(s.ranOn(today));
         if (Duration.between(at, now).compareTo(NIGHTLY_WINDOW) > 0) {
             // starting now would take teams down in the middle of the day
             tell(List.of("last night's backup did not run: Ignition was not running at " + s.nightlyAt()));
@@ -404,7 +424,8 @@ public class BackupService {
             }
         }
         volumes.prepare(host);
-        volumes.prepare(t.host());
+        String checkOn = checkOn(t, slug);
+        volumes.prepare(checkOn);
         Map<String, Long> kb = volumes.sizesKb(host, wanted.stream().map(Volume::name).toList());
         long sum = kb.values().stream().mapToLong(Long::longValue).sum();
         long largest = kb.values().stream().mapToLong(Long::longValue).max().orElse(0);
@@ -413,8 +434,9 @@ public class BackupService {
             throw new IllegalStateException("not enough space in the backup folder: " + human(sum) + " to save, "
                     + human(files.freeKb(t)) + " free");
         }
-        if (volumes.freeKb(t.host()) < largest + spare) {
-            throw new IllegalStateException("not enough space for Docker on the backup node to test the backup: needs " + human(largest));
+        if (volumes.freeKb(checkOn) < largest + spare) {
+            throw new IllegalStateException("not enough Docker disk space to test the backup: needs " + human(largest) + " on "
+                    + (t.ssh() == null ? "the backup node" : "the team's node"));
         }
         String version = forgejoVersion(slug, host);
         files.begin(t, run);
@@ -439,19 +461,28 @@ public class BackupService {
         return new Manifest(1, slug, kind, Instant.now().toString(), zone(slug).node(), version, 0, entries);
     }
 
+    /**
+     * The daemon a backup is test-unpacked on: the backup node's own, so it doesn't cross the network twice — or,
+     * for a machine over SSH, which has none, the team's node.
+     */
+    private String checkOn(Target t, String slug) {
+        return t.ssh() == null ? t.host() : host(slug);
+    }
+
     /** A backup counts only once it has been unpacked and found the same as the original. */
     private void verify(BackupRun run, Target t, Manifest m) {
         String scratch = BackupFiles.scratch(run);
+        String on = checkOn(t, run.slug);
         for (Entry e : m.volumes()) {
             say(run, "checking the copy of " + e.name());
-            volumes.remove(t.host(), scratch);
-            volumes.create(t.host(), new Volume(scratch, "local", true, Map.of()));
-            files.unpack(t, run, null, tag(run.slug), t.host(), e.name(), n -> { });
-            if (!volumes.fingerprint(tag(run.slug), t.host(), scratch).equals(e.fingerprint())) {
+            volumes.remove(on, scratch);
+            volumes.create(on, new Volume(scratch, "local", true, Map.of()));
+            files.unpack(t, run, null, tag(run.slug), on, e.name(), n -> { });
+            if (!volumes.fingerprint(tag(run.slug), on, scratch).equals(e.fingerprint())) {
                 throw new IllegalStateException("the copy of " + e.name() + " differs from the original");
             }
         }
-        volumes.remove(t.host(), scratch);
+        volumes.remove(on, scratch);
     }
 
     private Private secrets(String slug) {
@@ -483,7 +514,6 @@ public class BackupService {
     }
 
     private void platform(BackupRun run, Target t) {
-        volumes.prepare(t.host());
         files.begin(t, run);
         files.store(t, run, "ignition.dump", false, "local",
                 List.of("exec", postgres, "sh", "-c", "pg_dump -Fc -U \"$POSTGRES_USER\" \"$POSTGRES_DB\""), progress(run, "saving the database"));
@@ -597,7 +627,7 @@ public class BackupService {
             if (!run.platform()) {
                 String host = host(slug);
                 volumes.killHelpers(host, tag(slug));
-                volumes.killHelpers(t.host(), tag(slug));
+                volumes.killHelpers(checkOn(t, slug), tag(slug));
                 boolean undo = run.op == Op.RESTORE && (run.safetyDir != null || !run.created.isEmpty());
                 if (undo) {
                     undo(run, t, host);
@@ -614,7 +644,9 @@ public class BackupService {
             lock.unlock(slug, MoveLock.BACKUP);
             try {   // only tidying up from here
                 files.discard(t, run);
-                volumes.remove(t.host(), BackupFiles.scratch(run));
+                if (!run.platform()) {
+                    volumes.remove(checkOn(t, slug), BackupFiles.scratch(run));
+                }
             } catch (RuntimeException e) {
                 why += ". Part of the unfinished copy may be left on the backup node: " + e.getMessage();
             }

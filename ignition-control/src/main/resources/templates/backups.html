@@ -11,14 +11,19 @@
 
       <form method="post" th:action="@{/backups/settings}" class="card card-body mb-3">
         <div class="row g-2 align-items-end">
-          <div class="col-md-3">
-            <label class="form-label small mb-1" for="bkNode">node</label>
-            <select class="form-select form-select-sm" name="node" id="bkNode" required>
-              <option th:each="n : ${nodes}" th:value="${n.name}" th:text="${n.name}" th:selected="${settings != null and settings.node == n.name}">node</option>
+          <div class="col-md-2">
+            <label class="form-label small mb-1" for="bkNode">where</label>
+            <select class="form-select form-select-sm" name="node" id="bkNode">
+              <option value="">over SSH</option>
+              <option th:each="n : ${nodes}" th:value="${n.name}" th:text="|node ${n.name}|" th:selected="${settings != null and settings.node == n.name}">node</option>
             </select>
           </div>
-          <div class="col-md-4">
-            <label class="form-label small mb-1" for="bkPath">folder on that node (must exist)</label>
+          <div class="col-md-3">
+            <label class="form-label small mb-1" for="bkSsh">machine, if over SSH</label>
+            <input class="form-control form-control-sm" name="ssh" id="bkSsh" placeholder="backup@nas.example:22" th:value="${settings?.ssh}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small mb-1" for="bkPath">folder there (must exist)</label>
             <input class="form-control form-control-sm" name="path" id="bkPath" required placeholder="/srv/ignition-backups" th:value="${settings?.path}">
           </div>
           <div class="col-md-2">
@@ -29,8 +34,11 @@
             <label class="form-label small mb-1" for="bkKeep">keep</label>
             <input class="form-control form-control-sm" type="number" min="1" max="365" name="keep" id="bkKeep" th:value="${settings == null ? 7 : settings.keep}">
           </div>
-          <div class="col-md-2"><button class="btn btn-accent btn-sm">Save</button></div>
+          <div class="col-md-1"><button class="btn btn-accent btn-sm">Save</button></div>
         </div>
+        <div class="small mt-2" th:if="${sshPublicKey != null and !sshPublicKey.isEmpty()}">
+          Over SSH, first add Ignition's public key to <code>~/.ssh/authorized_keys</code> of that user on that machine:
+          <code class="d-block text-break border rounded p-2 mt-1 user-select-all" th:text="${sshPublicKey}">ssh-ed25519 AAAA ignition-control</code></div>
         <div class="small text-body-secondary mt-2">Leave the time empty for no nightly backup. Only nightly backups are ever deleted
           automatically. Backups are not encrypted: they hold the teams' code and data.</div>
         <div class="alert alert-warning small py-2 mt-2 mb-0" th:if="${sameMachine != null and !sameMachine.isEmpty()}">

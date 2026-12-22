@@ -49,7 +49,7 @@ import org.junit.jupiter.api.Test;
 class BackupServiceTest {
 
     static class MemoryStore extends BackupStore {
-        Settings settings = new Settings("new", "/srv/bk", "02:00", 2, null);
+        Settings settings = new Settings("new", null, "/srv/bk", "02:00", 2, null);
         final Map<UUID, BackupRun> runs = new LinkedHashMap<>();
         Map<String, String> secrets = new HashMap<>(Map.of("forgejo_token", "then"));
         MemoryStore() { super(null); }
@@ -332,5 +332,24 @@ class BackupServiceTest {
         }
         BackupFiles.requireDir("_platform/20260101-020000-nightly");
         BackupFiles.requireDir("red-fox/20260101-020000-before-restore");
+    }
+
+    @Test
+    void overSshTheScriptArrivesAsOneQuotedArgumentAndTheMachineCantBeAnOption() {
+        var c = BackupFiles.sshCommand("bk@nas.lan:2222", "printf '%s' x");
+        assertThat(c).containsSequence("-p", "2222", "bk@nas.lan").endsWith("exec sh -c 'printf '\\''%s'\\'' x'");
+        for (String bad : List.of("nas", "-oProxyCommand=x@y", "a@-b", "a@b;c", "a b@c", "a@b:port")) {
+            assertThatThrownBy(() -> BackupFiles.requireSsh(bad)).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void overSshABackupIsTestedOnTheTeamsNode() {
+        store.settings = new BackupStore.Settings(null, "bk@nas", "/srv/bk", null, 2, null);
+        BackupRun r = settle(svc.backup("qb"));
+        assertThat(r.state).as(r.message).isEqualTo(State.DONE);
+        assertThat(docker.log).anyMatch(l -> l.startsWith(OLD + " volume create") && l.contains("backup-check"));
+        assertThat(docker.log).noneMatch(l -> l.startsWith(NEW));
+        everythingRunsAsBefore();
     }
 }

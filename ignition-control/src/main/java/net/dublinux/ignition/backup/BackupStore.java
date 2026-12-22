@@ -17,7 +17,12 @@ import org.springframework.stereotype.Component;
 public class BackupStore {
 
     /** Where backups go. {@code nightlyAt} is HH:mm in the server's time, or null for none. */
-    public record Settings(String node, String path, String nightlyAt, int keep, LocalDate lastNightlyOn) {}
+    public record Settings(String node, String ssh, String path, String nightlyAt, int keep, LocalDate lastNightlyOn) {
+
+        public Settings ranOn(LocalDate day) {
+            return new Settings(node, ssh, path, nightlyAt, keep, day);
+        }
+    }
 
     private final JdbcTemplate jdbc;
 
@@ -26,16 +31,16 @@ public class BackupStore {
     }
 
     public Optional<Settings> settings() {
-        return jdbc.query("select * from backup_settings", (r, i) -> new Settings(r.getString("node_name"), r.getString("path"),
+        return jdbc.query("select * from backup_settings", (r, i) -> new Settings(r.getString("node_name"), r.getString("ssh"), r.getString("path"),
                 r.getString("nightly_at"), r.getInt("keep"), r.getObject("last_nightly_on", LocalDate.class))).stream().findFirst();
     }
 
     public void save(Settings s) {
         jdbc.update("""
-                insert into backup_settings (id, node_name, path, nightly_at, keep, last_nightly_on) values (1,?,?,?,?,?)
-                on conflict (id) do update set node_name = excluded.node_name, path = excluded.path,
+                insert into backup_settings (id, node_name, ssh, path, nightly_at, keep, last_nightly_on) values (1,?,?,?,?,?,?)
+                on conflict (id) do update set node_name = excluded.node_name, ssh = excluded.ssh, path = excluded.path,
                 nightly_at = excluded.nightly_at, keep = excluded.keep, last_nightly_on = excluded.last_nightly_on""",
-                s.node(), s.path(), s.nightlyAt(), s.keep(), s.lastNightlyOn());
+                s.node(), s.ssh(), s.path(), s.nightlyAt(), s.keep(), s.lastNightlyOn());
     }
 
     private static final RowMapper<BackupRun> RUN = (r, i) -> {

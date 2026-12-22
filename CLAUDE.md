@@ -325,7 +325,8 @@ command's stdout.
   run anything that touches a team's containers under `MoveLock`. Not copied: the CI build cache, unnamed volumes
   (warned about), extended attributes. The team is down for the whole copy. Moving a *project between teams* is not built.
 - **Backups** (`net.dublinux.ignition.backup`, V25, `docs/backups.md`): the Backups page writes each team (git, every app
-  volume, encrypted credentials, app compose files) and Ignition's own `pg_dump` to a folder on a chosen node. The folder,
+  volume, encrypted credentials, app compose files) and Ignition's own `pg_dump` to a folder on any machine over SSH (V26,
+  `NodeSshKey`, no Docker needed there; the test-unpack then runs on the team's node) or on a chosen node. The folder,
   not the database, is the list of backups. Volumes are read cold, one app at a time; a backup counts only after it was
   unpacked and compared; a restore first takes a `before-restore` backup and returns to it on failure. Shares
   `MoveLock` / `TeamStack` / `VolumeCopier` with moves. Not built: encryption, live (`pg_dump`-style) app backups, copying
