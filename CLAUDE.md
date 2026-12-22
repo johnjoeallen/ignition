@@ -237,6 +237,14 @@ value on every repo-list load; a repo with no recorded value (made by `git push`
 current Forgejo value is recorded. Never read `IGN_PRIVATE_REPOS` for an existing team. This is about the
 **code repo**, not the app's runtime URL (task 4's per-app `visibility`).
 
+**Passkeys replace the password once an account has them.** Anyone can add passkeys on `/account` (the email
+in the top bar); one passkey turns password sign-in off, a platform admin needs two. A refused password fails like a
+wrong one. Lost passkey: **Forgot password or lost passkey** emails a one-time sign-in link (15 min, 5 for a platform
+admin; the owner is mailed when it is used); a platform admin can also **Clear** passkeys on the Users page. The site a
+passkey belongs to is `IGN_PUBLIC_URL` or `https://<BASE_DOMAIN>`, so changing that host orphans passkeys.
+`PasskeyRelyingParty` refuses non-ACTIVE accounts because Spring Security's passkey sign-in does not check, and
+`DELETE /webauthn/register/{id}` is denied because it does not check ownership.
+
 **One central control plane, not an agent per node.** `ignition-control`
 orchestrates across nodes: platform-admin access is a real login (email +
 password, `PLATFORM_ADMIN` role — not a static token), each zone's

@@ -1,6 +1,13 @@
 package net.dublinux.ignition.web;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import net.dublinux.ignition.auth.AccountService;
+import net.dublinux.ignition.auth.IgnitionUserDetailsService;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,7 +20,11 @@ public class SignupController {
 
     private final AccountService accounts;
 
-    public SignupController(AccountService accounts) {
+    private final IgnitionUserDetailsService details;
+    private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
+
+    public SignupController(AccountService accounts, IgnitionUserDetailsService details) {
+        this.details = details;
         this.accounts = accounts;
     }
 
@@ -61,6 +72,32 @@ public class SignupController {
             model.addAttribute("error", e.getMessage());
             return "activate";
         }
+    }
+
+    // --- emailed sign-in link (lost passkey) ------------------------------
+
+    @GetMapping("/login/link")
+    public String linkForm(@RequestParam String token, Model model) {
+        model.addAttribute("token", token);
+        return "login-link";
+    }
+
+    @PostMapping("/login/link")
+    public String linkSignIn(@RequestParam String token, HttpServletRequest req, HttpServletResponse res) {
+        String email;
+        try {
+            email = accounts.signInWithLink(token);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return "redirect:/login?badlink";
+        }
+        UserDetails u = details.loadUserByUsername(email);
+        req.getSession(); // then a new id, so a fixed one is not carried into the signed-in session
+        req.changeSessionId();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(u.getUsername(), null, u.getAuthorities()));
+        SecurityContextHolder.setContext(context);
+        contexts.saveContext(context, req, res);
+        return "redirect:/account?recovered";
     }
 
     // --- reset --------------------------------------------------------

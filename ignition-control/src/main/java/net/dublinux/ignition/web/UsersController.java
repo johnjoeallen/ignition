@@ -27,8 +27,11 @@ public class UsersController {
     private final AppUserRepository users;
     private final AccountService accounts;
     private final CurrentUser currentUser;
+    private final net.dublinux.ignition.auth.PasskeyService passkeys;
 
-    public UsersController(AppUserRepository users, AccountService accounts, CurrentUser currentUser) {
+    public UsersController(AppUserRepository users, AccountService accounts, CurrentUser currentUser,
+                           net.dublinux.ignition.auth.PasskeyService passkeys) {
+        this.passkeys = passkeys;
         this.users = users;
         this.accounts = accounts;
         this.currentUser = currentUser;
@@ -41,6 +44,7 @@ public class UsersController {
                 .toList();
         model.addAttribute("users", all);
         model.addAttribute("currentUserId", currentUser.get().map(AppUser::id).orElse(null));
+        model.addAttribute("passkeyCounts", passkeys.counts());
         return "users";
     }
 
@@ -73,6 +77,12 @@ public class UsersController {
         UUID actingUserId = currentUser.get().map(AppUser::id).orElse(null);
         return act(id, () -> accounts.setPlatformAdmin(id, value, actingUserId),
                 value ? "made a platform admin" : "platform admin revoked");
+    }
+
+    /** For someone who has lost their devices and their mailbox: their password works again. */
+    @PostMapping("/users/{id}/passkeys/clear")
+    public String clearPasskeys(@PathVariable UUID id) {
+        return act(id, () -> passkeys.removeAll(users.findById(id).orElseThrow().email()), "passkeys cleared");
     }
 
     @PostMapping("/users/{id}/disable")

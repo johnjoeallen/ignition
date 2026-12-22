@@ -15,7 +15,7 @@ import jakarta.persistence.Table;
 @Table(name = "auth_token")
 public class AuthToken {
 
-    public enum Purpose { ACTIVATE, RESET }
+    public enum Purpose { ACTIVATE, RESET, LOGIN }
 
     @Id
     @Column(name = "token_hash")

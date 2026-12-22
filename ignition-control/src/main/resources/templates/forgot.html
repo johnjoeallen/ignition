@@ -4,14 +4,16 @@
 <body>
   <div th:replace="~{fragments/auth :: auth(~{::main})}">
     <main>
-      <h1 class="h4 mb-3">Reset your password</h1>
-      <div class="alert alert-success" th:if="${sent}">If that address has an account, a reset link is on its way.</div>
+      <h1 class="h4 mb-3">Forgot password or lost passkey</h1>
+      <p class="text-body-secondary small">If your account signs in with a passkey, the link signs you in once so you
+        can add a new one.</p>
+      <div class="alert alert-success" th:if="${sent}">If that address has an account, a link is on its way.</div>
       <form method="post" th:action="@{/forgot}" th:unless="${sent}">
         <div class="mb-3">
           <label class="form-label">Email</label>
           <input class="form-control" name="email" type="email" autofocus required>
         </div>
-        <button class="btn btn-accent w-100" type="submit">Send reset link</button>
+        <button class="btn btn-accent w-100" type="submit">Send link</button>
       </form>
       <p class="text-body-secondary small mt-3 mb-0"><a href="/login">Back to sign in</a></p>
     </main>

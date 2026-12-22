@@ -49,7 +49,7 @@
             <button class="btn btn-sm btn-outline-secondary" type="button" id="ignThemeToggle" title="Toggle theme">
               <i class="bi bi-lightbulb"></i>
             </button>
-            <span class="text-body-secondary small" th:text="${principal}">user</span>
+            <a class="text-body-secondary small" href="/account" title="Your account: passkeys" th:text="${principal}">user</a>
             <form method="post" th:action="@{/logout}" class="m-0">
               <button class="btn btn-sm btn-outline-secondary" type="submit">
                 <i class="bi bi-box-arrow-right"></i> Sign out</button>
@@ -61,6 +61,23 @@
         </main>
       </div>
     </div>
+    <div class="modal fade" id="ignPasskeyPrompt" tabindex="-1" aria-labelledby="ignPasskeyTitle" th:if="${passkeyPrompt}">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header"><h2 class="modal-title h5" id="ignPasskeyTitle">Sign in without a password</h2></div>
+          <div class="modal-body">
+            <p>A passkey lets you sign in with your fingerprint, face, PIN or a security key. There is nothing to
+              type, and it only works on this site, so a fake page cannot steal it.</p>
+            <p class="text-body-secondary small mb-0">Once you have one your password is switched off (platform admins
+              need two first). If you lose it, a link emailed to you signs you in again.</p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Not now</button>
+            <button type="button" class="btn btn-accent" data-passkey-setup>Set up a passkey</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <script src="/js/session.js"></script>
     <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="/js/theme.js"></script>
@@ -70,6 +87,7 @@
     <script src="/js/app-status.js"></script>
     <script src="/js/ci-actions.js"></script>
     <script src="/js/update.js"></script>
+    <script src="/js/passkeys.js"></script>
   </th:block>
 </body>
 </html>

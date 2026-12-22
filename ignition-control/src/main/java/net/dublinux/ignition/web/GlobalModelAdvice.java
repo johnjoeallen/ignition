@@ -1,5 +1,7 @@
 package net.dublinux.ignition.web;
 
+import net.dublinux.ignition.auth.PasskeyPrompt;
+import net.dublinux.ignition.auth.PasskeyService;
 import java.util.Optional;
 
 import net.dublinux.ignition.config.IgnitionProperties;
@@ -9,15 +11,19 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
 @ControllerAdvice(assignableTypes = {PlatformConsoleController.class, ZoneConsoleController.class,
-        RosterController.class, UsersController.class})
+        RosterController.class, UsersController.class,
+        AccountController.class})
 public class GlobalModelAdvice {
 
     private final IgnitionProperties props;
     private final Optional<BuildProperties> buildProperties;
     private final String assignedVersion;
+    private final PasskeyService passkeys;
 
     public GlobalModelAdvice(IgnitionProperties props, Optional<BuildProperties> buildProperties,
-                             @org.springframework.beans.factory.annotation.Value("${APP_VERSION:}") String assignedVersion) {
+                             @org.springframework.beans.factory.annotation.Value("${APP_VERSION:}") String assignedVersion,
+                             PasskeyService passkeys) {
+        this.passkeys = passkeys;
         this.props = props;
         this.buildProperties = buildProperties;
         this.assignedVersion = assignedVersion == null ? "" : assignedVersion.strip();
@@ -56,6 +62,12 @@ public class GlobalModelAdvice {
     @ModelAttribute("baseDomain")
     public String baseDomain() {
         return props.getBaseDomain();
+    }
+
+    /** The offer to set up a passkey, after a password or emailed-link sign-in by someone with none. */
+    @ModelAttribute("passkeyPrompt")
+    public boolean passkeyPrompt(jakarta.servlet.http.HttpServletRequest req, java.security.Principal who) {
+        return who != null && PasskeyPrompt.armed(req) && passkeys.count(who.getName()) == 0;
     }
 
     @ModelAttribute("principal")

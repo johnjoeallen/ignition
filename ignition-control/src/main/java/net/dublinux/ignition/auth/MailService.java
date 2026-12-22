@@ -80,6 +80,27 @@ public class MailService {
                 """.formatted(link));
     }
 
+    public void sendSignInLink(String email, String rawToken, java.time.Duration ttl) {
+        String link = props.getPublicUrl() + "/login/link?token=" + rawToken;
+        send(email, "Your Ignition sign-in link", """
+                A sign-in link was requested for this address. Your account signs in with a passkey; if you
+                have lost it, open the link to sign in once, then add a new passkey and remove the lost one:
+
+                %s
+
+                The link works once and is valid for %d minutes. If this wasn't you, ignore this mail.
+                """.formatted(link, ttl.toMinutes()));
+    }
+
+    public void sendRecoveryUsed(String email) {
+        send(email, "Your Ignition account was signed in with a recovery link", """
+                Your account was just signed in with an emailed recovery link instead of a passkey.
+
+                If that was you, add a new passkey and remove the lost one on your account page. If it was
+                not, sign in, remove every passkey you do not recognise, and tell a platform admin.
+                """);
+    }
+
     private void send(String to, String subject, String body) {
         SimpleMailMessage msg = new SimpleMailMessage();
         msg.setFrom(smtp.getFrom());

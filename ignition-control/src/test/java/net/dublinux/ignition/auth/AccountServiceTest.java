@@ -63,7 +63,7 @@ class AccountServiceTest {
         }).when(tokens).deleteByUserIdAndPurpose(any(), any());
         when(tokens.findById(anyString())).thenAnswer(i -> Optional.ofNullable(tokenStore.get(i.getArgument(0))));
 
-        svc = new AccountService(users, tokens, mail, pw);
+        svc = new AccountService(users, tokens, mail, pw, mock(PasskeyService.class));
     }
 
     @Test

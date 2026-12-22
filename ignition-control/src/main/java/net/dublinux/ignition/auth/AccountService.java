@@ -33,15 +33,19 @@ public class AccountService {
     private static final Pattern PASSWORD = Pattern.compile("^.{10,200}$");
     private static final Duration ACTIVATE_TTL = Duration.ofHours(24);
     private static final Duration RESET_TTL = Duration.ofHours(1);
+    private static final Duration LINK_TTL = Duration.ofMinutes(15);
+    private static final Duration ADMIN_LINK_TTL = Duration.ofMinutes(5);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final AppUserRepository users;
     private final AuthTokenRepository tokens;
     private final MailService mail;
     private final PasswordEncoder passwords;
+    private final PasskeyService passkeys;
 
     public AccountService(AppUserRepository users, AuthTokenRepository tokens,
-                          MailService mail, PasswordEncoder passwords) {
+                          MailService mail, PasswordEncoder passwords, PasskeyService passkeys) {
+        this.passkeys = passkeys;
         this.users = users;
         this.tokens = tokens;
         this.mail = mail;
@@ -130,7 +134,11 @@ public class AccountService {
     public void requestReset(String email) {
         String e = norm(email);
         users.findByEmailIgnoreCase(e).ifPresent(u -> {
-            if (u.status() == Status.ACTIVE && u.passwordHash() != null) {
+            if (u.status() == Status.ACTIVE && passkeys.passwordRefused(u)) {
+                // A new password would be useless. This link is how a lost passkey is recovered.
+                Duration ttl = u.isPlatformAdmin() ? ADMIN_LINK_TTL : LINK_TTL;
+                mail.sendSignInLink(e, issue(u.id(), Purpose.LOGIN, ttl), ttl);
+            } else if (u.status() == Status.ACTIVE && u.passwordHash() != null) {
                 mail.sendReset(e, issue(u.id(), Purpose.RESET, RESET_TTL));
             } else if (u.status() == Status.PENDING_VERIFICATION) {
                 resendActivation(u);
@@ -179,6 +187,19 @@ public class AccountService {
         log.info("password reset for {}", u.email());
     }
 
+    /** Consumes an emailed sign-in link and tells the owner it was used. Returns their email. */
+    @Transactional
+    public String signInWithLink(String rawToken) {
+        AppUser u = consume(rawToken, Purpose.LOGIN);
+        if (u.status() != Status.ACTIVE) {
+            throw new IllegalStateException("account is not active");
+        }
+        tokens.deleteByUserIdAndPurpose(u.id(), Purpose.LOGIN);
+        mail.sendRecoveryUsed(u.email());
+        log.info("signed in by emailed recovery link {}", u.email());
+        return u.email();
+    }
+
     // --- admin actions ---------------------------------------------------
 
     /**
@@ -221,6 +242,7 @@ public class AccountService {
             guardLastPlatformAdmin(userId);
         }
         users.delete(u);
+        passkeys.removeAll(u.email()); // keyed by email: a re-invited address must not inherit them
     }
 
     /**

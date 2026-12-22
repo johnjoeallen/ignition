@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/head :: head('Ignition · account')}"></head>
+<body>
+  <div th:replace="~{fragments/shell :: shell('account', ~{::main})}">
+    <main>
+      <h1 class="h4 page-title"><i class="bi bi-fingerprint"></i> Account</h1>
+      <div class="alert alert-warning" th:if="${param.recovered != null}">You signed in with a recovery link. Add a new
+        passkey below, and remove the one you lost.</div>
+      <div class="alert alert-success" th:if="${param.added != null}">Passkey added.</div>
+      <div class="alert alert-success" th:if="${param.removed != null}">Passkey removed.</div>
+      <p class="text-body-secondary small">A passkey signs you in with your device's fingerprint, face or PIN instead of
+        a password. While you have <span th:text="${isPlatformAdmin} ? ${adminMinimum} + ' or more (you are a platform admin)' : 'one or more'">one</span>
+        your password no longer works, and a lost passkey is replaced through the emailed link on the sign-in page.</p>
+      <div class="alert alert-info" th:if="${passwordOff}">Password sign-in is off for your account. To use your password
+        again, remove your passkeys.</div>
+
+      <div class="table-card mb-3" th:if="${!passkeys.isEmpty()}">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>name</th><th>added</th><th>last used</th><th></th></tr></thead>
+          <tbody>
+            <tr th:each="p : ${passkeys}">
+              <td th:text="${p.label}">Laptop</td>
+              <td th:text="${p.created}">date</td>
+              <td th:text="${p.lastUsed}">never</td>
+              <td class="text-end">
+                <form method="post" th:action="@{/account/passkeys/remove}" class="d-inline">
+                  <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+                  <input type="hidden" name="id" th:value="${p.id}">
+                  <button class="btn btn-sm btn-outline-danger">Remove</button>
+                </form>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="alert alert-danger" id="passkeyError" hidden></div>
+      <div class="row g-2 align-items-end">
+        <div class="col-auto">
+          <label class="form-label small mb-1" for="passkeyLabel">name for a new passkey</label>
+          <input class="form-control form-control-sm" id="passkeyLabel" maxlength="80" placeholder="e.g. Laptop or phone" autocomplete="off">
+        </div>
+        <div class="col-auto">
+          <button type="button" class="btn btn-accent btn-sm" data-passkey-add>Add a passkey</button>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

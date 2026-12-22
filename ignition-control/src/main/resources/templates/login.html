@@ -11,6 +11,13 @@
       <div class="alert alert-success" th:if="${param.activated != null}">account activated — sign in</div>
       <div class="alert alert-success" th:if="${param.pending != null}">password set — a platform admin must approve your account before you can sign in</div>
       <div class="alert alert-success" th:if="${param.reset != null}">password changed — sign in</div>
+      <div class="alert alert-danger" th:if="${param.badlink != null}">that sign-in link is invalid or expired</div>
+      <div id="passkeyBlock" class="mb-3">
+        <div class="alert alert-danger" id="passkeyError" hidden></div>
+        <button type="button" class="btn btn-outline-secondary w-100" data-passkey-login>
+          <i class="bi bi-fingerprint"></i> Sign in with a passkey</button>
+        <p class="text-body-secondary small text-center mt-3 mb-0">or with your password:</p>
+      </div>
       <form method="post" th:action="@{/login}">
         <div class="mb-3">
           <label class="form-label">Email</label>
@@ -23,9 +30,10 @@
         <button class="btn btn-accent w-100" type="submit">Sign in</button>
       </form>
       <p class="text-body-secondary small mt-3 mb-0 text-center">
-        <a href="/signup">Request an account</a> · <a href="/forgot">Forgot password</a>
+        <a href="/signup">Request an account</a> · <a href="/forgot">Forgot password or lost passkey</a>
       </p>
     </main>
   </div>
+  <script src="/js/passkeys.js"></script>
 </body>
 </html>

@@ -1,11 +1,25 @@
 package net.dublinux.ignition.config;
 
+import jakarta.servlet.http.HttpServletResponse;
+import net.dublinux.ignition.auth.AppUserRepository;
 import net.dublinux.ignition.auth.IgnitionUserDetailsService;
+import net.dublinux.ignition.auth.PasskeyPrompt;
+import net.dublinux.ignition.auth.PasskeyRelyingParty;
 import net.dublinux.ignition.security.DeployTokenFilter;
 import net.dublinux.ignition.security.ZoneAuthorizationManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.config.ObjectPostProcessor;
+import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationFilter;
+import org.springframework.security.web.webauthn.management.JdbcPublicKeyCredentialUserEntityRepository;
+import org.springframework.security.web.webauthn.management.JdbcUserCredentialRepository;
+import org.springframework.security.web.webauthn.management.PublicKeyCredentialUserEntityRepository;
+import org.springframework.security.web.webauthn.management.UserCredentialRepository;
+import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -15,6 +29,32 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 public class SecurityConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+
+    private static void json(HttpServletResponse res, int status, String body) throws java.io.IOException {
+        res.setStatus(status);
+        res.setContentType("application/json");
+        res.getWriter().write(body);
+    }
+
+    @Bean
+    PublicKeyCredentialUserEntityRepository passkeyUsers(JdbcTemplate jdbc) {
+        return new JdbcPublicKeyCredentialUserEntityRepository(jdbc);
+    }
+
+    @Bean
+    UserCredentialRepository passkeyCredentials(JdbcTemplate jdbc) {
+        return new JdbcUserCredentialRepository(jdbc);
+    }
+
+    @Bean
+    WebAuthnRelyingPartyOperations webAuthnRelyingParty(PublicKeyCredentialUserEntityRepository passkeyUsers,
+                                                        UserCredentialRepository passkeyCredentials,
+                                                        AppUserRepository users, IgnitionProperties props) {
+        return new PasskeyRelyingParty(passkeyUsers, passkeyCredentials, users,
+                props.getPublicUrl(), props.getBaseDomain());
+    }
 
     @Bean
     DaoAuthenticationProvider authenticationProvider(IgnitionUserDetailsService uds, PasswordEncoder enc) {
@@ -31,6 +71,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health/**", "/error",
                                 "/login", "/logout", "/setup", "/setup/**",
                                 "/signup", "/activate", "/forgot", "/reset", "/api/activation/resend",
+                                "/login/link", "/webauthn/authenticate/options", "/login/webauthn",
                                 "/api/version", "/css/**", "/js/**", "/vendor/**", "/img/**", "/favicon.ico").permitAll()
                         .requestMatchers(HttpMethod.POST, "/deploy", "/undeploy").hasRole("DEPLOY")
                         // The landing page every login redirects to — has to be reachable by
@@ -40,6 +81,12 @@ public class SecurityConfig {
                         // failed login. PlatformConsoleController itself branches the content by
                         // role (admin Teams list vs. "your teams" for everyone else).
                         .requestMatchers("/").authenticated()
+                        // Your own passkeys. Registration is POST only on purpose: Spring Security's
+                        // DELETE /webauthn/register/{id} does not check whose passkey it is, so it stays
+                        // under the catch-all and removal goes through /account/passkeys/remove.
+                        .requestMatchers("/account", "/account/**").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/webauthn/register/options", "/webauthn/register").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/webauthn/**").denyAll()
                         // The team console + its actions — any member reaches their own team
                         // (checked against the {slug} path variable, see
                         // ZoneAuthorizationManager); a platform admin reaches everything else.
@@ -56,8 +103,29 @@ public class SecurityConfig {
                         .loginProcessingUrl("/login")
                         .usernameParameter("email")
                         .passwordParameter("password")
-                        .defaultSuccessUrl("/", true)
+                        .successHandler((req, res, authentication) -> {
+                            PasskeyPrompt.arm(req); // a password sign-in: offer a passkey if there is none
+                            res.sendRedirect(req.getContextPath() + "/");
+                        })
                         .failureUrl("/login?error"))
+                .webAuthn(w -> w
+                        .disableDefaultRegistrationPage(true)
+                        .withObjectPostProcessor(new ObjectPostProcessor<WebAuthnAuthenticationFilter>() {
+                            @Override
+                            public <O extends WebAuthnAuthenticationFilter> O postProcess(O filter) {
+                                // The page signs in with fetch, so answer in JSON rather than redirect.
+                                filter.setAuthenticationSuccessHandler((req, res, authentication) -> {
+                                    log.info("passkey sign-in {}", authentication.getName());
+                                    json(res, 200, "{\"authenticated\":true,\"redirectUrl\":\""
+                                            + req.getContextPath() + "/\"}");
+                                });
+                                filter.setAuthenticationFailureHandler((req, res, failure) -> {
+                                    log.warn("passkey sign-in refused: {}", failure.getMessage());
+                                    json(res, 401, "{\"authenticated\":false}");
+                                });
+                                return filter;
+                            }
+                        }))
                 .logout(out -> out.logoutUrl("/logout").logoutSuccessUrl("/login?out"))
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/deploy", "/undeploy", "/api/activation/resend"))
                 // A POST after the session expired fails the CSRF check (the token lived in the
