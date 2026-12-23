@@ -294,7 +294,7 @@ public class ZoneService {
         ensureOrgMembership(slug, username);
         zones.putSecret(slug, emailKey, username);
         zones.putUserSecret(slug, "git_pw_" + username, password, userId);
-        log.info("zone {}: git password generated for {} ({}): {}", slug, username, email, password);
+        log.info("zone {}: git password generated for {} ({})", slug, username, email);
         ensurePat(slug, username, userId);
         return username;
     }
@@ -379,12 +379,13 @@ public class ZoneService {
             token = res.body().path("token").asText("");
         }
         if (token.isBlank()) {
-            log.warn("zone {}: PAT create for {} returned 2xx but no sha1/token field — full body: {}",
-                    slug, username, res.body());
+            // Only the field names: the body holds the token, under whatever name this Forgejo gives it.
+            log.warn("zone {}: PAT create for {} returned 2xx but no sha1/token field — fields returned: {}",
+                    slug, username, res.body().propertyNames());
             return;
         }
         zones.putUserSecret(slug, "git_pat_" + username, token, userId);
-        log.info("zone {}: PAT minted for {}: {}", slug, username, token);
+        log.info("zone {}: PAT minted for {}", slug, username);
     }
 
     /** Regenerates a member's PAT on demand — the old one stops working immediately (Forgejo deletes it first). */
@@ -405,7 +406,7 @@ public class ZoneService {
         String pw = randBase64(18);
         forgejo.patch(slug, "/admin/users/" + username, Map.of("password", pw, "must_change_password", false));
         zones.putUserSecret(slug, "git_pw_" + username, pw, userId);
-        log.info("zone {}: git password reset for {}: {}", slug, username, pw);
+        log.info("zone {}: git password reset for {}", slug, username);
         return pw;
     }
 
