@@ -60,7 +60,7 @@ services:
       - traefik-public
 
   watchtower:
-    image: containrrr/watchtower:1.7.1
+    image: ghcr.io/nicholas-fedor/watchtower:1.26.0
     restart: unless-stopped
     command: --label-enable --cleanup --rolling-restart --interval ${WATCHTOWER_INTERVAL:-60}
     environment:
