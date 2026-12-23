@@ -313,7 +313,7 @@ every app it deploys (teams don't opt in) and nothing else carries it, so
 Traefik, Forgejo, DinD and runners are never restarted. It reads
 `config.json` from the shared `ignition-docker-config` volume for registry auth —
 `ignition-control` populates that by running `docker login git.<slug>.<domain>`
-(zone bot token) before each deploy, and for every zone at startup, so private
+(the team's CI account) before each deploy, and for every zone at startup, so private
 app packages pull without any manual step. The login happens in the controller's
 own CLI, so this credentials only the Watchtower on the controller's Docker
 host; a remote `ssh://` node's Watchtower has its own, unpopulated config.

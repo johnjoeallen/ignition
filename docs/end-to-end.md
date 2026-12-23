@@ -335,12 +335,12 @@ Seeded into the repo:
 | Repo setting | Value | Used by |
 |---|---|---|
 | var `REGISTRY` | `git.<slug>.<domain>` | image ref prefix; `docker login` host |
-| var `REGISTRY_USER` | `ignition-bot` | `docker login -u` (must match the token owner) |
+| var `REGISTRY_USER` | `ci-<slug>`, the team's CI account | `docker login -u` (must match the token owner) |
 | var `CONTROL_URL` | `ignition-control`'s public URL | the Deploy step's `POST …/deploy` |
 | var `APP_NAME` | `<name>` | deploy payload; final URL |
 | var `APP_PORT` | `8080` | fixed — the app listens on 8080 / `$PORT` |
 | secret `DEPLOY_TOKEN` | the zone's `deploy-token` | bearer for `POST /deploy` |
-| secret `IGNITION_FORGE_TOKEN` | the zone bot's PAT (`write:package`) | `docker login` / `docker push` to the registry |
+| secret `IGNITION_FORGE_TOKEN` | the CI account's token (`write:package`, `write:issue`) | `docker login` / `docker push` to the registry, PR comments |
 
 Because `createApp` is idempotent (v0.112.1), re-running **Create app** with an
 existing name re-applies all of the above — the repair path for old apps.
@@ -387,13 +387,13 @@ sequenceDiagram
     Note over Run: job image = code.forgejo.org/oci/docker:cli (bare Alpine + docker CLI)
     Run->>Run: apk add --no-cache nodejs curl
     Run->>Reg: actions/checkout@v4 (needs node)
-    Run->>Reg: docker login -u ignition-bot (IGNITION_FORGE_TOKEN, write:package)
+    Run->>Reg: docker login -u ci-slug (IGNITION_FORGE_TOKEN, write:package)
     Run->>DinD: docker build -t REPO:SHA -t REPO:TAG .
     Run->>Reg: docker push REPO:SHA then docker push REPO:TAG
     Run->>Ctl: POST CONTROL_URL/deploy { app, image REPO:TAG, port } + Bearer DEPLOY_TOKEN
     Ctl->>Ctl: DeployTokenFilter maps bearer to slug (constant-time match)
     Ctl->>Ctl: reject unless image starts with git.slug.domain/
-    Ctl->>Node: docker login git.slug.domain -u ignition-bot (zone forgejo_token)
+    Ctl->>Node: docker login git.slug.domain -u ci-slug (CI token)
     Ctl->>Node: docker compose -p app-slug-name up -d --pull always --remove-orphans
     Node->>Reg: pull REPO:TAG (now authenticated)
     Node-->>Ctl: container up, labelled traefik.* and watchtower.enable=true
@@ -584,6 +584,12 @@ echo "${{ secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN || github.token 
   | docker login "${{ vars.REGISTRY }}" \
       -u "${{ vars.REGISTRY_USER || github.actor }}" --password-stdin
 ```
+
+!!! warning "Superseded: CI no longer uses the bot"
+    Anyone who can push a branch can read a repo's CI secrets, and the bot's
+    token is site admin. CI and node logins now use the team's own `ci-<slug>`
+    account, which can push images and comment on pull requests and nothing else.
+    See [Git access](roles.md#git-access).
 
 `github.actor` on a console-triggered release *is* `ignition-bot` (it POSTs the
 tag), so `REGISTRY_USER` is belt-and-braces — but it keeps the login correct if

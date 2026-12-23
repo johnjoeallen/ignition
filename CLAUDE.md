@@ -175,6 +175,12 @@ workflows read the new name first and the old one second, so repos seeded before
 and is still passed to jobs) keep working until refreshed. A repo created after the upgrade needs the refresh PR merged
 (and open PR branches updated from `main`) before its CI can push.
 
+**The bot's token never reaches CI.** Anyone who can push a branch can read a repo's secrets. `TeamAccess` gives
+each organisation a `ci-<slug>` account (packages write, issue comments) for `IGNITION_FORGE_TOKEN` and node
+registry logins, and puts team admins in `Owners`, everyone else in a `members` write team. Never seed
+`forgejo_token` into a repo, and fail rather than fall back to it. `secureTeam` (the console's **Refresh
+workflows**) migrates an older team and rotates the bot's token.
+
 **Runtime config is the repo's `.env`.** `AppService` also fetches `.env` at the
 deploy's `ref` and `AppComposeBuilder` merges its `KEY=VALUE` lines into the web
 service's `environment:` (`.env` wins over a `compose.yaml` default; `PORT` stays

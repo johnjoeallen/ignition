@@ -113,6 +113,10 @@ public class ForgejoClient {
         return sendBasicAuth(slug, "POST", path, body);
     }
 
+    public Response getBasicAuth(String slug, String path) {
+        return sendBasicAuth(slug, "GET", path, null);
+    }
+
     public Response deleteBasicAuth(String slug, String path) {
         return sendBasicAuth(slug, "DELETE", path, null);
     }

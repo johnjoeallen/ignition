@@ -31,7 +31,7 @@
 #   CONTROL_URL   the ignition-control public URL          its /deploy endpoint
 #   APP_NAME      my-app                             -> https://my-app.apps.<slug>.<BASE_DOMAIN>/
 #   APP_PORT      8080                               fixed by ignition (Create app) — listen on $PORT/8080
-#   REGISTRY_USER the Forgejo user to `docker login` as  (the zone bot; set by Create app)
+#   REGISTRY_USER the Forgejo user to `docker login` as  (the team's CI account; set by Create app)
 # Repo secrets (Settings -> Actions -> Secrets):
 #   DEPLOY_TOKEN   the zone's CI token (state/zones/<slug>/deploy-token)
 #   IGNITION_FORGE_TOKEN  a real user token with write:package — set by Create app to

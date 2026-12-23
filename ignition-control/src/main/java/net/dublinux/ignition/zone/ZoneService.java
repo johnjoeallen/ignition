@@ -56,6 +56,8 @@ public class ZoneService {
     private final IgnitionProperties props;
     private final net.dublinux.ignition.app.AppConfigRepository appConfigs;
 
+    private final TeamAccess access;
+
     public ZoneService(ZoneRepository zones, NodeRepository nodes, AppRepository apps,
                        net.dublinux.ignition.app.DevDeploymentRepository devApps,
                        ForgejoClient forgejo, ReleaseService releases, DockerCli docker,
@@ -68,6 +70,7 @@ public class ZoneService {
         this.apps = apps;
         this.devApps = devApps;
         this.forgejo = forgejo;
+        this.access = new TeamAccess(forgejo, zones);
         this.releases = releases;
         this.docker = docker;
         this.render = render;
@@ -96,6 +99,16 @@ public class ZoneService {
     /** The bot's Forgejo token for a team, for calls made on the team's behalf outside this class. */
     public String zoneForgejoToken(String slug) {
         return zones.secret(slug, "forgejo_token");
+    }
+
+    /** What a node signs in to a team's registry with: the CI account, or the bot until the team has one. */
+    public String registryUser(String slug) {
+        return zones.secret(slug, "ci_token").isBlank() ? ProvisioningService.BOT_USER : zones.secret(slug, "ci_username");
+    }
+
+    public String registryToken(String slug) {
+        String ci = zones.secret(slug, "ci_token");
+        return ci.isBlank() ? zones.secret(slug, "forgejo_token") : ci;
     }
 
     public String botUser(String slug) {
@@ -251,7 +264,7 @@ public class ZoneService {
      * append a number and try again — not with a separator, so {@code alice}
      * collides to {@code alice2}, {@code alice3}, ….
      */
-    public String ensureGitAccess(String slug, String email, java.util.UUID userId) {
+    public String ensureGitAccess(String slug, String email, java.util.UUID userId, boolean teamAdmin) {
         String emailKey = "git_user_" + email.toLowerCase(Locale.ROOT);
         String base = usernameFromEmail(email);
         String username = base;
@@ -261,7 +274,7 @@ public class ZoneService {
                 break; // free to use
             }
             if (email.equalsIgnoreCase(existing.body().path("email").asText(""))) {
-                return adoptExistingAccount(slug, emailKey, username, userId);
+                return adoptExistingAccount(slug, emailKey, username, userId, teamAdmin);
             }
             username = base + suffix;
         }
@@ -284,14 +297,14 @@ public class ZoneService {
                     log.warn("zone {}: {} already has a Forgejo account as {} (found by email — the {} we "
                             + "tried was free but the address wasn't) — adopting it instead of failing",
                             slug, email, realUsername, username);
-                    return adoptExistingAccount(slug, emailKey, realUsername, userId);
+                    return adoptExistingAccount(slug, emailKey, realUsername, userId, teamAdmin);
                 }
             }
             log.warn("zone {}: could not create Forgejo account {} for {} ({}): {}",
                     slug, username, email, res.status(), res.message());
             return username;
         }
-        ensureOrgMembership(slug, username);
+        setGitRole(slug, username, teamAdmin);
         zones.putSecret(slug, emailKey, username);
         zones.putUserSecret(slug, "git_pw_" + username, password, userId);
         log.info("zone {}: git password generated for {} ({})", slug, username, email);
@@ -300,8 +313,9 @@ public class ZoneService {
     }
 
     /** An account that already exists (found either by username or by email) — assert membership and fresh, readable creds. */
-    private String adoptExistingAccount(String slug, String emailKey, String username, java.util.UUID userId) {
-        ensureOrgMembership(slug, username);
+    private String adoptExistingAccount(String slug, String emailKey, String username, java.util.UUID userId,
+                                        boolean teamAdmin) {
+        setGitRole(slug, username, teamAdmin);
         zones.putSecret(slug, emailKey, username);
         // The account predates us knowing its password (this ignition-control
         // never set one it kept, or the row is stale — including a row this
@@ -394,11 +408,49 @@ public class ZoneService {
         return zones.userSecret(slug, "git_pat_" + username, userId);
     }
 
-    private void ensureOrgMembership(String slug, String username) {
-        int owners = ensureOrg(slug);
-        if (owners > 0) {
-            forgejo.put(slug, "/teams/" + owners + "/members/" + username, Map.of());
+    /** Team admins are organisation owners; members get write access and no more. */
+    public boolean setGitRole(String slug, String username, boolean teamAdmin) {
+        ensureOrg(slug);
+        return access.place(slug, username, teamAdmin);
+    }
+
+    /** What {@link #secureTeam} did. {@code problems} is empty when the team is fully secured. */
+    public record Secured(List<RefreshResult> repos, List<String> problems) {}
+
+    /**
+     * Brings an existing team to the least-privilege set-up: git roles match Ignition's, every repo's CI uses the
+     * CI account, and — once no repo depends on it — the bot's old token, which workflows could read, is revoked.
+     * Safe to run again.
+     *
+     * @param adminsByGitLogin each member's git login, and whether they are a team admin
+     */
+    public Secured secureTeam(String slug, Map<String, Boolean> adminsByGitLogin) {
+        List<String> problems = new ArrayList<>();
+        ensureOrg(slug);
+        for (var m : adminsByGitLogin.entrySet()) {
+            if (forgejo.get(slug, "/users/" + m.getKey()).ok() && !access.place(slug, m.getKey(), m.getValue())) {
+                problems.add("could not set " + m.getKey() + "'s git role");
+            }
         }
+        if (!access.demoteStrays(slug, adminsByGitLogin.entrySet().stream().filter(Map.Entry::getValue)
+                .map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()))) {
+            problems.add("could not check who owns the organisation");
+        }
+        if (!forgejo.get(slug, "/orgs/" + slug + "/repos?limit=50").ok()) {
+            problems.add("could not list the repos, so CI was not updated and the old token still works");
+            return new Secured(List.of(), problems);
+        }
+        List<RefreshResult> results = reseedWorkflows(slug);
+        if (results.stream().anyMatch(RefreshResult::failed)) {
+            problems.add("some repos could not be updated, so the old token still works");
+        } else if (access.botTokenNeedsRotating(slug) && !access.rotateBotToken(slug)) {
+            problems.add("could not revoke the old token");
+        }
+        List<String> admins = access.otherSiteAdmins(slug);
+        if (!admins.isEmpty()) {
+            problems.add("unexpected Forgejo site admins: " + String.join(", ", admins));
+        }
+        return new Secured(results, problems);
     }
 
     /** A fresh random git password for a member, stored (encrypted per-user) so it can be shown back to them. */
@@ -1153,11 +1205,16 @@ public class ZoneService {
 
         // Registry auth for `docker push` in the deploy workflow. The per-run Actions token (github.token) can't
         // write to Forgejo's container registry — verified on 15.0: it can't even open an upload (401), however the
-        // job's `permissions:` are set. So we seed a real user token: the zone bot's PAT (site admin, all scopes,
-        // so it can always write the org's packages), plus the username to `docker login` with. github.actor on a
-        // console release is this same bot, but pinning REGISTRY_USER keeps the login working whoever triggers it.
-        setVar(slug, name, "REGISTRY_USER", ProvisioningService.BOT_USER);
-        ok &= setSecret(slug, name, REGISTRY_TOKEN_SECRET, zones.secret(slug, "forgejo_token"));
+        // job's `permissions:` are set. So CI gets a real token, but anyone who can push a branch can read it: it is
+        // the organisation's CI account's, which can push images and comment, never the bot's.
+        String ciToken = access.ciToken(slug);
+        if (ciToken.isBlank()) {
+            return false;
+        }
+        setVar(slug, name, "REGISTRY_USER", TeamAccess.ciUser(slug));
+        ok &= setSecret(slug, name, REGISTRY_TOKEN_SECRET, ciToken);
+        // Repos seeded before Forgejo 15 may still hold the bot's token under the old name. Gone already is fine.
+        forgejo.delete(slug, "/repos/" + slug + "/" + name + "/actions/secrets/FORGEJO_TOKEN");
         return ok;
     }
 

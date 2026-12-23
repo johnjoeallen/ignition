@@ -626,6 +626,12 @@ public class AppService {
         return nodes.findById(node).map(n -> n.dockerHost()).orElse("local");
     }
 
+    /** Replaces a node's stored registry login after the team's tokens have changed. */
+    public void signInAgain(String slug) {
+        loggedIn.remove(slug);
+        zones.find(slug).ifPresent(this::registryLogin);
+    }
+
     /**
      * {@code docker login} the zone's Forgejo registry on the app's node before
      * the compose {@code --pull} — app images are private packages, so the
@@ -637,14 +643,17 @@ public class AppService {
      */
     private boolean registryLogin(Zone z) {
         String registry = z.gitHost();
-        String token = zones.secret(z.slug(), "forgejo_token");
+        // The team's CI account can pull; the bot only until the team has one.
+        String ci = zones.secret(z.slug(), "ci_token");
+        String user = ci.isBlank() ? ProvisioningService.BOT_USER : zones.secret(z.slug(), "ci_username");
+        String token = ci.isBlank() ? zones.secret(z.slug(), "forgejo_token") : ci;
         if (token.isBlank()) {
             log.warn("deploy {}: no forgejo_token secret — not logging the node in to {}; "
                     + "a private image pull will fail", z.slug(), registry);
             return false;
         }
         DockerCli.Result r = docker.docker(dockerHost(z),
-                List.of("login", registry, "-u", ProvisioningService.BOT_USER, "--password-stdin"),
+                List.of("login", registry, "-u", user, "--password-stdin"),
                 token);
         if (r.ok()) {
             log.info("deploy {}: node logged in to registry {}", z.slug(), registry);

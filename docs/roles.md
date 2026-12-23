@@ -84,6 +84,25 @@ admin access, and no visibility into any other team.
 each app's page under its clone URL. Each has a copy icon, and password/PAT a
 regenerate icon; nobody else's, including other admins, are ever shown.*
 
+## Git access
+
+| Forgejo account | Organisation team | Can |
+|---|---|---|
+| Team admin | `Owners` | everything in the team's organisation |
+| Team member | `members` (write) | branch, push, open and merge pull requests, create repos; **not** change branch protection on others' repos, CI secrets or settings |
+| `ci-<slug>` | `ci` | push and delete images, comment; no code writes |
+| `ignition-bot` | site admin | used only by Ignition; its token is never given to CI |
+
+A member who creates a repo themselves is admin of that one repo. Changing
+someone's role in the console moves their Forgejo account to match.
+
+**Teams created before this** need **Refresh workflows** pressed once by a team
+admin. It moves members out of `Owners`, gives every repo's CI the `ci-<slug>`
+token, revokes the bot's old token (which workflows could read), and lists any
+unexpected Forgejo site admins. Do it again after restoring a backup taken
+before the team was secured. A repo whose workflow reads only the old
+`FORGEJO_TOKEN` secret cannot push until its refresh pull request is merged.
+
 ## Team member / developer
 
 Everyone else on the team — same console, same `/teams/<slug>`, minus member

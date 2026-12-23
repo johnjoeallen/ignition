@@ -166,7 +166,8 @@ public class ZoneConsoleController {
         // like everything else here; cheap enough to just always check on load.
         currentUser.get().ifPresent(me -> {
             if (members.stream().anyMatch(m -> m.userId().equals(me.id()))) {
-                zones.ensureGitAccess(slug, me.email(), me.id());
+                zones.ensureGitAccess(slug, me.email(), me.id(), members.stream()
+                        .anyMatch(m -> m.userId().equals(me.id()) && m.role() == ZoneMember.Role.ZONE_ADMIN));
             }
         });
 
@@ -277,7 +278,7 @@ public class ZoneConsoleController {
         requireZoneAdmin(slug);
         try {
             java.util.UUID memberId = access.addMember(slug, email, role);
-            String username = zones.ensureGitAccess(slug, email, memberId);
+            String username = zones.ensureGitAccess(slug, email, memberId, role == ZoneMember.Role.ZONE_ADMIN);
             mail.sendAddedToTeam(email, slug, role.name().toLowerCase());
             return redirect(slug, email + " added as " + role.name().toLowerCase()
                     + " — git access as " + username + " (they can see their own password/PAT on the team page and any app's page)");
@@ -294,6 +295,12 @@ public class ZoneConsoleController {
         try {
             java.util.UUID actingUserId = currentUser.get().map(u -> u.id()).orElse(null);
             access.setRole(slug, userId, role, actingUserId);
+            String email = access.emailOf(userId).orElse(null);
+            if (email != null && !zones.setGitRole(slug, zones.gitUsername(slug, email),
+                    role == ZoneMember.Role.ZONE_ADMIN)) {
+                return redirect(slug, "role changed to " + role.name().toLowerCase()
+                        + ", but git access could not be updated — run Refresh workflows");
+            }
             return redirect(slug, "role changed to " + role.name().toLowerCase());
         } catch (IllegalArgumentException | IllegalStateException e) {
             return redirect(slug, e.getMessage());
@@ -432,7 +439,12 @@ public class ZoneConsoleController {
     @PostMapping("/teams/{slug}/apps/reseed")
     public String reseedWorkflows(@PathVariable String slug) {
         requireZoneAdmin(slug);
-        var results = zones.reseedWorkflows(slug);
+        Map<String, Boolean> roles = access.membersOf(slug).stream().collect(java.util.stream.Collectors.toMap(
+                m -> zones.gitUsername(slug, m.email()), m -> m.role() == ZoneMember.Role.ZONE_ADMIN,
+                Boolean::logicalOr));
+        var secured = zones.secureTeam(slug, roles);
+        apps.signInAgain(slug);
+        var results = secured.repos();
         long prs = results.stream().filter(r -> r.prUrl() != null).count();
         long failed = results.stream().filter(ZoneService.RefreshResult::failed).count();
         String creds = "CI variables and secrets re-applied in " + results.size() + " repo" + (results.size() == 1 ? "" : "s");
@@ -440,7 +452,8 @@ public class ZoneConsoleController {
                 ? "workflows already up to date"
                 : prs + " PR" + (prs == 1 ? "" : "s") + " open to refresh workflows — merge them in each repo "
                         + "(and update open PR branches from main)")
-                + (failed == 0 ? "" : "; " + failed + " failed (see the log)"));
+                + (failed == 0 ? "" : "; " + failed + " failed (see the log)")
+                + secured.problems().stream().map(p -> "; " + p).collect(java.util.stream.Collectors.joining()));
     }
 
     @PostMapping("/teams/{slug}/repos/release")

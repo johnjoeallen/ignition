@@ -49,6 +49,8 @@ class ZoneServiceCredentialsTest {
             posts.add(i.getArgument(1));
             return new ForgejoClient.Response(201, json.readTree("{}"));
         });
+        when(forgejo.getAsUser(anyString(), anyString(), anyString()))
+                .thenReturn(new ForgejoClient.Response(200, json.readTree("[]")));   // the CI token still works
         var zones = mock(ZoneRepository.class);
         when(zones.secret(anyString(), anyString())).thenAnswer(i -> "value-of-" + i.getArgument(1));
         zone = new Zone("qb", "node-1", "ignition.example", 3, 4, "git.qb.ignition.example",
@@ -74,6 +76,28 @@ class ZoneServiceCredentialsTest {
         assertThat(secrets).anyMatch(p -> p.endsWith("/actions/secrets/DEPLOY_TOKEN"));
         assertThat(secrets).noneMatch(p -> p.endsWith("/FORGEJO_TOKEN"));
         assertThat(posts).anyMatch(p -> p.endsWith("/actions/variables/REGISTRY_USER"));
+    }
+
+    @Test
+    void ciIsNeverGivenTheBotsToken() {
+        svc.seedDeployConfig("qb", "web", zone);
+
+        var sent = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        org.mockito.Mockito.verify(forgejo).put(org.mockito.ArgumentMatchers.eq("qb"),
+                org.mockito.ArgumentMatchers.endsWith("/actions/secrets/IGNITION_FORGE_TOKEN"), sent.capture());
+        assertThat(sent.getValue().get("data")).isEqualTo("value-of-ci_token");
+    }
+
+    @Test
+    void noRegistrySecretIsStoredWhenTheCiAccountCannotBeMade() {
+        when(forgejo.getAsUser(anyString(), anyString(), anyString()))
+                .thenReturn(new ForgejoClient.Response(401, json.readTree("{}")));
+        when(forgejo.get(anyString(), anyString())).thenReturn(new ForgejoClient.Response(404, json.readTree("{}")));
+        when(forgejo.post(anyString(), anyString(), any()))
+                .thenReturn(new ForgejoClient.Response(500, json.readTree("{}")));
+
+        assertThat(svc.seedDeployConfig("qb", "web", zone)).isFalse();
+        assertThat(puts).noneMatch(p -> p.endsWith("/IGNITION_FORGE_TOKEN"));
     }
 
     @Test

@@ -720,8 +720,8 @@ public class ProjectMoveService {
 
     private void registryLogin(String fromHost, String toHost, Zone a, Zone b) {
         for (Zone z : List.of(a, b)) {
-            must(docker.docker(toHost, List.of("login", z.gitHost(), "-u", ProvisioningService.BOT_USER, "--password-stdin"),
-                    zoneService.zoneForgejoToken(z.slug())), "signing in to " + z.gitHost());
+            must(docker.docker(toHost, List.of("login", z.gitHost(), "-u", zoneService.registryUser(z.slug()), "--password-stdin"),
+                    zoneService.registryToken(z.slug())), "signing in to " + z.gitHost());
         }
     }
 
