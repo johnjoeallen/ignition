@@ -74,6 +74,18 @@ public class ForgejoClient {
         return send(slug, "POST", path, body);
     }
 
+    /** A POST that may take a long time, such as importing a repository. */
+    public Response postSlow(String slug, String path, Map<String, ?> body) {
+        slow.set(true);
+        try {
+            return send(slug, "POST", path, body);
+        } finally {
+            slow.remove();
+        }
+    }
+
+    private final ThreadLocal<Boolean> slow = new ThreadLocal<>();
+
     public Response put(String slug, String path, Map<String, ?> body) {
         return send(slug, "PUT", path, body);
     }
@@ -182,7 +194,7 @@ public class ForgejoClient {
                     ? HttpRequest.BodyPublishers.noBody()
                     : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body));
             HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(15))
+                    .timeout(slow.get() != null ? Duration.ofMinutes(30) : Duration.ofSeconds(15))
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
                     .method(method.replace("(basic)", ""), pub);

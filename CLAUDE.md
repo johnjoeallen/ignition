@@ -323,7 +323,12 @@ command's stdout.
   control-plane restart, puts the team back; after it, **Go back** returns to the old node's untouched copy. Never
   change `zone.node_name` any other way (the column is not updatable through JPA; `MoveStore.switchNode` does it), and
   run anything that touches a team's containers under `MoveLock`. Not copied: the CI build cache, unnamed volumes
-  (warned about), extended attributes. The team is down for the whole copy. Moving a *project between teams* is not built.
+  (warned about), extended attributes. The team is down for the whole copy.
+- **Moving a project between teams** (`ProjectMoveService`, V27, `docs/moving-projects.md`): the source is only read and
+  stopped until a platform admin confirms; everything made in the target is journalled before it is made, so a failure,
+  restart or **Revert** removes exactly that. `confirm` is the only code that deletes the source. A moving app is frozen
+  through `MoveLock.requireNotMoving`. The git import is Forgejo's own migration, so the target's Forgejo must reach the
+  source's public URL with a trusted certificate (its PR patch fetch ignores skip-TLS-verify).
 - **Backups** (`net.dublinux.ignition.backup`, V25, `docs/backups.md`): the Backups page writes each team (git, every app
   volume, encrypted credentials, app compose files) and Ignition's own `pg_dump` to a folder on any machine over SSH (V26,
   `NodeSshKey`, no Docker needed there; the test-unpack then runs on the team's node) or on a chosen node. The folder,

@@ -255,6 +255,11 @@ public class TeamMoveService {
                 return Optional.of("the last move could not be undone — use Try again first");
             }
         }
+        try {
+            lock.requireSettled(slug, "move");
+        } catch (IllegalStateException e) {
+            return Optional.of(e.getMessage());
+        }
         if (upgrades.running(slug) || upgrades.last(slug)
                 .filter(u -> u.state() == ForgejoUpgrade.State.ROLLBACK_FAILED).isPresent()) {
             return Optional.of("its git is being upgraded, or an upgrade needs attention");

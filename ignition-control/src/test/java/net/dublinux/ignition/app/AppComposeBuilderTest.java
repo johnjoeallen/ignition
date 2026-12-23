@@ -401,4 +401,37 @@ class AppComposeBuilderTest {
         new AppComposeBuilder(p).build("z", "a", Channel.RELEASE, "git.z.ignition.example/z/a:v1", 8080,
                 yaml.formatted("{driver: local, labels: {x: y}}"), null, java.util.Map.of(), false, "app-z-a");
     }
+
+    @Test
+    void retargetMovesADeployedStackToAnotherTeamAndLeavesItsServicesAlone() {
+        String repo = """
+                services:
+                  web:
+                    image: x
+                    labels: {ignition.web: "true"}
+                    environment: {KEEP: "me"}
+                    volumes: ["files:/files"]
+                  db:
+                    image: postgres:16
+                    volumes: ["pg:/var/lib/postgresql/data"]
+                volumes: {pg: {}, files: {}}
+                """;
+        String before = builder.build("red", "shop", Channel.RELEASE, "git.red.ignition.example/red/shop:v1", 3000, repo, null);
+
+        String after = builder.retarget(before, "app-red-shop", "app-blue-shop", "blue", "shop", Channel.RELEASE,
+                "git.blue.ignition.example/blue/shop:v1", false, false, false);
+
+        org.assertj.core.api.Assertions.assertThat(after)
+                .contains("name: app-blue-shop", "git.blue.ignition.example/blue/shop:v1", "shop.apps.blue.",
+                        "traefik.http.routers.app-blue-shop.rule", "traefik.http.services.app-blue-shop.loadbalancer.server.port",
+                        "3000", "KEEP: me", "files:/files", "postgres:16", "ignition.zone: blue")
+                .doesNotContain("app-red-shop", ".red.", "/red/");
+    }
+
+    @Test
+    void retargetRefusesAFileThatIsNotThatDeployment() {
+        String before = builder.build("red", "shop", Channel.RELEASE, "git.red.ignition.example/red/shop:v1", 3000, null, null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> builder.retarget(before, "app-red-other", "app-blue-shop",
+                "blue", "shop", Channel.RELEASE, "i", false, false, false)).isInstanceOf(ComposeSpecException.class);
+    }
 }

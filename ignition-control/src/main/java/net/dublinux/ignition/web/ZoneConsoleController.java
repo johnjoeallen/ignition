@@ -57,6 +57,13 @@ public class ZoneConsoleController {
     private final net.dublinux.ignition.mirror.MirrorService mirror;
     private final net.dublinux.ignition.app.RenameService renames;
 
+    private net.dublinux.ignition.move.MoveLock moveLock = net.dublinux.ignition.move.MoveLock.none();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMoveLock(net.dublinux.ignition.move.MoveLock moveLock) {
+        this.moveLock = moveLock;
+    }
+
     private final net.dublinux.ignition.app.LanAccess lan;
 
     public ZoneConsoleController(ZoneService zones, AppService apps, AppConfigRepository appConfigs,
@@ -254,6 +261,7 @@ public class ZoneConsoleController {
             }
             AppConfig c = appConfigs.findById(new net.dublinux.ignition.app.DeployedApp.Key(slug, name))
                     .orElseGet(() -> new AppConfig(slug, name, null));
+            moveLock.requireNotMoving(slug, name);
             c.setIdleTtlMinutes(m);
             appConfigs.save(c);
             return appBack(slug, name, from, "idle time for " + name + " saved");
@@ -581,6 +589,7 @@ public class ZoneConsoleController {
         requireSecretsAdmin(slug);
         try {
             SecretScope sc = SecretScope.parse(scope);
+            moveLock.requireNotMoving(slug, repo);
             appSecrets.put(slug, repo, sc, name.strip(), value,
                     currentUser.get().map(u -> u.email()).orElse(null));
             String when = deployedAt(slug, repo, sc) == null
@@ -622,6 +631,7 @@ public class ZoneConsoleController {
                                @RequestParam String scope, @RequestParam String name) {
         requireSecretsAdmin(slug);
         try {
+            moveLock.requireNotMoving(slug, repo);
             appSecrets.delete(slug, repo, SecretScope.parse(scope), name);
             return redirectRepo(slug, repo, "secret " + name + " deleted — running containers keep it until the next deploy")
                     + "&open=" + SecretScope.parse(scope).key();
@@ -641,6 +651,12 @@ public class ZoneConsoleController {
         } catch (RuntimeException e) {
             return redirectRepo(slug, repo, "apply failed: " + e.getMessage());
         }
+    }
+
+    /** Anything that would change an app while it is being moved to another team. */
+    @org.springframework.web.bind.annotation.ExceptionHandler(net.dublinux.ignition.move.MoveLock.ProjectIsMoving.class)
+    public String projectIsMoving(net.dublinux.ignition.move.MoveLock.ProjectIsMoving e) {
+        return redirect(e.slug(), e.getMessage());
     }
 
     /** Destroying things (an app, a dev deployment, a PR preview) is for team admins and platform admins. */
@@ -665,6 +681,7 @@ public class ZoneConsoleController {
             return redirectRepo(slug, repo, "type the current name to confirm the rename");
         }
         try {
+            moveLock.requireNotMoving(slug, repo);
             var res = renames.rename(slug, repo, newName);
             String notes = res.notes().isEmpty() ? "" : " — " + String.join("; ", res.notes());
             return redirectRepo(slug, res.name(), res.name().equals(repo) ? notes.substring(notes.isEmpty() ? 0 : 3)
@@ -699,6 +716,7 @@ public class ZoneConsoleController {
         if (c.lanOnly() == !remote && c.publicOnly() == !local) {
             return redirectRepo(slug, repo, "already " + now);
         }
+        moveLock.requireNotMoving(slug, repo);
         c.setAccess(remote, local);
         appConfigs.save(c);
         log.info("zone {}: {} is now {}", slug, repo, now);
@@ -973,6 +991,7 @@ public class ZoneConsoleController {
     @PostMapping("/teams/{slug}/apps/delete")
     public String deleteApp(@PathVariable String slug, @RequestParam String name) {
         requireDeleteRights(slug);
+        moveLock.requireNotMoving(slug, name);   // before anything of it is deleted
         try {
             apps.undeploy(slug, name);
         } catch (IllegalArgumentException notDeployed) {

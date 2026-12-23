@@ -93,6 +93,11 @@ public class ZoneService {
     }
 
     /** The Forgejo bot account's username for this zone — not a real login. */
+    /** The bot's Forgejo token for a team, for calls made on the team's behalf outside this class. */
+    public String zoneForgejoToken(String slug) {
+        return zones.secret(slug, "forgejo_token");
+    }
+
     public String botUser(String slug) {
         return zones.secret(slug, "forgejo_username");
     }
@@ -1155,8 +1160,21 @@ public class ZoneService {
         return ok;
     }
 
+    /**
+     * Sets up a repo that arrived from another team as one of this team's apps: the variables and secrets its
+     * workflows read (with this team's credentials), the preview label and the protected {@code main}.
+     */
+    public boolean adoptRepo(String slug, String name) {
+        Zone zone = zones.find(slug).orElseThrow(() -> new IllegalStateException("no such zone: " + slug));
+        boolean ok = seedDeployConfig(slug, name, zone);
+        ensureLabel(slug, name, "deploy-preview", "3fb950", "Deploy this PR to a throwaway preview environment");
+        protectMainBranch(slug, name);
+        return ok;
+    }
+
     /** {@code name} must already be the sanitised key; {@code displayName} is what the person typed. */
     public ForgejoClient.Response createApp(String slug, String name, String description, String displayName) {
+        moveLock.requireNotMoving(slug, name);
         ensureOrg(slug);
         ForgejoClient.Response repo = forgejo.post(slug, "/orgs/" + slug + "/repos", Map.of(
                 "name", name, "description", description == null ? "" : description,
@@ -1223,6 +1241,7 @@ public class ZoneService {
      * still a success from the console's point of view.
      */
     public ForgejoClient.Response deleteApp(String slug, String name) {
+        moveLock.requireNotMoving(slug, name);
         var res = forgejo.delete(slug, "/repos/" + slug + "/" + name);
         if (res.ok()) {
             log.info("zone {}: app {} deleted (repo removed)", slug, name);
@@ -1426,6 +1445,7 @@ public class ZoneService {
     }
 
     public ReleaseService.Result release(String slug, String owner, String repo, String kind) {
+        moveLock.requireNotMoving(slug, repo);
         return releases.cut(slug, owner, repo, kind);
     }
 

@@ -151,6 +151,7 @@ public class AppService {
      */
     public DeployResult deploy(String slug, String name, String image, int port,
                                Channel channel, String ref, String sourceRepo) {
+        moveLock.requireNotMoving(slug, name);
         try (var hold = moveLock.enter(slug)) {
             return doDeploy(slug, name, image, port, channel, ref, sourceRepo);
         }
@@ -240,6 +241,7 @@ public class AppService {
      * leave a multi-service app's DB volume behind.
      */
     public void undeploy(String slug, String name, Channel channel) {
+        moveLock.requireNotMoving(slug, name);
         try (var hold = moveLock.enter(slug)) {
             doUndeploy(slug, name, channel);
         }
@@ -423,6 +425,7 @@ public class AppService {
      * </ul>
      */
     private void lifecycle(String slug, String name, Channel channel, String verb) {
+        moveLock.requireNotMoving(slug, name);
         try (var hold = moveLock.enter(slug)) {
             doLifecycle(slug, name, channel, verb);
         }

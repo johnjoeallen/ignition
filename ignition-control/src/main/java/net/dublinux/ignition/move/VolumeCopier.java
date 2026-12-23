@@ -134,9 +134,14 @@ public class VolumeCopier {
     }
 
     public void copy(String slug, String fromHost, String toHost, String volume, LongConsumer progress) {
+        copy(slug, fromHost, toHost, volume, volume, progress);
+    }
+
+    /** As above, into a volume of another name (on the same node or another). */
+    public void copy(String slug, String fromHost, String toHost, String volume, String target, LongConsumer progress) {
         List<String> read = reader(slug, volume);
         List<String> write = helperRun(slug);
-        write.addAll(List.of("-i", "-v", volume + ":/v", helper,
+        write.addAll(List.of("-i", "-v", target + ":/v", helper,
                 "sh", "-c", "tar -C /v --numeric-owner -xpf - && sync"));
         must(docker.pipe(fromHost, read, toHost, write, progress, STALL), "copying " + volume);
     }

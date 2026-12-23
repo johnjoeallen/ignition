@@ -27,6 +27,20 @@ public class MoveLock {
         }
     }
 
+    /** A change was refused because the app is being moved to another team. */
+    public static class ProjectIsMoving extends IllegalStateException {
+        private final String slug;
+
+        ProjectIsMoving(String slug, String message) {
+            super(message);
+            this.slug = slug;
+        }
+
+        public String slug() {
+            return slug;
+        }
+    }
+
     public interface Hold extends AutoCloseable {
         @Override void close();
     }
@@ -35,6 +49,9 @@ public class MoveLock {
     /** Who holds the lock, also worded for "is being …". */
     public static final String MOVE = "moved to another node";
     public static final String BACKUP = "backed up or restored";
+    public static final String PROJECT = "having a project moved";
+    /** States of a {@code project_move} during which its source is frozen and both teams must stay put. */
+    private static final String PROJECT_OPEN = "'RUNNING','SWITCHED','REVERTING','CONFIRMING','CLEANUP_FAILED'";
 
     /** Team to holder. */
     private final Map<String, String> locked = new HashMap<>();
@@ -48,6 +65,9 @@ public class MoveLock {
                     .map(s -> "'" + s.name() + "'").collect(Collectors.joining(","));
             jdbc.queryForList("select zone_slug from team_move where state in (" + states + ")", String.class)
                     .forEach(z -> locked.put(z, MOVE));
+            jdbc.queryForList("select from_zone from project_move where state in ('RUNNING','REVERTING') union "
+                            + "select to_zone from project_move where state in ('RUNNING','REVERTING')", String.class)
+                    .forEach(z -> locked.put(z, PROJECT));
         }
     }
 
@@ -118,6 +138,23 @@ public class MoveLock {
     }
 
     /**
+     * Refuses to deploy, start, stop, delete or release an app that is being moved between teams: in the team it
+     * came from (its copy there is what a revert goes back to), and while the move runs, in the team it goes to.
+     */
+    public void requireNotMoving(String slug, String app) {
+        if (jdbc == null) {
+            return;
+        }
+        String name = app.replaceFirst("-pr-\\d+$", "");
+        var to = jdbc.queryForList("select to_zone from project_move where app = ? and ((from_zone = ? and state in ("
+                + PROJECT_OPEN + ")) or (to_zone = ? and state in ('RUNNING','REVERTING')))", String.class, name, slug, slug);
+        if (!to.isEmpty()) {
+            throw new ProjectIsMoving(slug, name + " is being moved to " + to.get(0)
+                    + " — confirm or revert the move (Project moves page) before changing it");
+        }
+    }
+
+    /**
      * Refuses something that would strand or outdate the copy a finished move keeps on the other node
      * (destroying the team, upgrading its Forgejo), or that must not overlap a move at all.
      */
@@ -132,6 +169,12 @@ public class MoveLock {
         if (n != null && n > 0) {
             throw new IllegalStateException("can't " + what + " " + slug + " yet: its move to another node is unfinished."
                     + " Confirm the move (or finish it) on the Teams page first");
+        }
+        Integer projects = jdbc.queryForObject("select count(*) from project_move where (from_zone = ? or to_zone = ?)"
+                + " and state in (" + PROJECT_OPEN + ")", Integer.class, slug, slug);
+        if (projects != null && projects > 0) {
+            throw new IllegalStateException("can't " + what + " " + slug + " yet: a project move to or from it is"
+                    + " unfinished. Confirm or revert it on the Project moves page first");
         }
     }
 }

@@ -95,4 +95,12 @@ public class DeployController {
             return fallback;
         }
     }
+
+    /** A deploy refused while the app is being moved to another team: CI gets the reason, not a bare 500. */
+    @org.springframework.web.bind.annotation.ExceptionHandler(net.dublinux.ignition.move.MoveLock.ProjectIsMoving.class)
+    public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> projectIsMoving(
+            net.dublinux.ignition.move.MoveLock.ProjectIsMoving e) {
+        return org.springframework.http.ResponseEntity.status(409)
+                .body(java.util.Map.of("ok", false, "error", e.getMessage()));
+    }
 }

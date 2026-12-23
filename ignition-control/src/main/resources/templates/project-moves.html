@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/head :: head('Ignition · project moves')}"></head>
+<body>
+  <div th:replace="~{fragments/shell :: shell('project-moves', ~{::main})}">
+    <main>
+      <h1 class="h4 page-title"><i class="bi bi-arrow-left-right"></i> Project moves</h1>
+      <p class="text-body-secondary small">Moves one app to another team: its repo with issues and pull requests, its
+        deployments and their volumes. The original is only stopped, and kept until you confirm, so you can revert.</p>
+      <div class="alert alert-info py-2 small" th:if="${param.m != null}" th:text="${param.m[0]}">ok</div>
+      <div class="alert alert-danger py-2 small" th:if="${error != null}" th:text="${error}">error</div>
+
+      <form method="get" th:action="@{/project-moves}" class="card card-body mb-3">
+        <div class="row g-2 align-items-end">
+          <div class="col-md-3">
+            <label class="form-label small mb-1" for="pmFrom">from team</label>
+            <select class="form-select form-select-sm" name="from" id="pmFrom" onchange="this.form.app.value=''; this.form.submit()">
+              <option value="">choose…</option>
+              <option th:each="t : ${teams}" th:value="${t}" th:text="${t}" th:selected="${t == from}">team</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small mb-1" for="pmApp">app</label>
+            <select class="form-select form-select-sm" name="app" id="pmApp">
+              <option value="">choose…</option>
+              <option th:each="r : ${repos}" th:value="${r}" th:text="${r}" th:selected="${r == app}">app</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small mb-1" for="pmTo">to team</label>
+            <select class="form-select form-select-sm" name="to" id="pmTo">
+              <option value="">choose…</option>
+              <option th:each="t : ${teams}" th:value="${t}" th:text="${t}" th:selected="${t == to}">team</option>
+            </select>
+          </div>
+          <div class="col-md-3"><button class="btn btn-outline-secondary btn-sm">Check</button></div>
+        </div>
+      </form>
+
+      <div class="card card-body mb-3" th:if="${preflight != null}">
+        <h2 class="h6">What would move</h2>
+        <ul class="small"><li th:each="x : ${preflight.moves}" th:text="${x}">item</li></ul>
+        <div class="alert alert-danger small py-2" th:if="${!preflight.blockers.isEmpty()}">
+          <b>It can't be moved yet:</b>
+          <ul class="mb-0"><li th:each="x : ${preflight.blockers}" th:text="${x}">blocker</li></ul>
+        </div>
+        <div class="alert alert-warning small py-2" th:if="${!preflight.warnings.isEmpty()}">
+          <b>Know this first:</b>
+          <ul class="mb-0"><li th:each="x : ${preflight.warnings}" th:text="${x}">warning</li></ul>
+        </div>
+        <form method="post" th:action="@{/project-moves}" th:if="${preflight.blockers.isEmpty()}"
+              onsubmit="return confirm('Start the move? The app is down while its data is copied.')">
+          <input type="hidden" name="from" th:value="${from}"><input type="hidden" name="to" th:value="${to}">
+          <input type="hidden" name="app" th:value="${app}">
+          <button class="btn btn-accent btn-sm" th:text="|Move ${app} to ${to}|">Move</button>
+        </form>
+      </div>
+
+      <div class="card mb-3" th:each="mv : ${moves}">
+        <div class="card-body">
+          <div class="d-flex flex-wrap gap-2 align-items-baseline">
+            <b th:text="|${mv.app}: ${mv.from} → ${mv.to}|">app</b>
+            <span class="badge" th:classappend="${mv.state.name() == 'CONFIRMED' ? 'text-bg-success' : (mv.state.name() == 'FAILED' or mv.state.name() == 'CLEANUP_FAILED' ? 'text-bg-danger' : (mv.state.open() ? 'text-bg-warning' : 'text-bg-secondary'))}"
+                  th:text="${mv.state.name() == 'SWITCHED' ? 'awaiting confirmation' : #strings.toLowerCase(mv.state.name()).replace('_', ' ')}">state</span>
+            <span class="small text-body-secondary" th:text="${mv.message}">message</span>
+          </div>
+          <ul class="small mb-2 mt-2" th:if="${mv.state.open() or mv.state.name() == 'FAILED'}">
+            <li th:each="s : ${mv.steps}" th:classappend="${s.state == 'FAILED'} ? 'text-danger'">
+              <span th:text="${s.label}">step</span>
+              <span class="text-body-secondary" th:text="${s.state == 'RUNNING' ? '…' : '— ' + s.detail}">detail</span>
+            </li>
+          </ul>
+          <div class="row g-2" th:if="${mv.state.name() == 'SWITCHED' or mv.state.name() == 'CLEANUP_FAILED'}">
+            <form method="post" th:action="@{/project-moves/{id}/revert(id=${mv.id})}" class="col-md-6"
+                  onsubmit="return confirm('Revert? Anything done in the new team since the move is deleted.')">
+              <div class="small mb-1">Revert: delete it from <b th:text="${mv.to}">to</b> (including anything written there since)
+                and start it in <b th:text="${mv.from}">from</b> again.</div>
+              <div class="input-group input-group-sm">
+                <input class="form-control" name="name" required th:placeholder="|type ${mv.app}|" autocomplete="off">
+                <button class="btn btn-outline-secondary">Revert</button>
+              </div>
+            </form>
+            <form method="post" th:action="@{/project-moves/{id}/confirm(id=${mv.id})}" class="col-md-6"
+                  th:if="${mv.state.name() == 'SWITCHED'}" onsubmit="return confirm('Delete the original for good?')">
+              <div class="small mb-1">Confirm: permanently delete <b th:text="${mv.from}">from</b>'s repo, volumes, images and settings.</div>
+              <div class="input-group input-group-sm">
+                <input class="form-control" name="name" required th:placeholder="|type ${mv.app}|" autocomplete="off">
+                <button class="btn btn-outline-danger">Confirm</button>
+              </div>
+              <label class="small mt-1"><input type="checkbox" name="discard" value="true"> discard changes made in the old repo since the move</label>
+            </form>
+          </div>
+        </div>
+      </div>
+      <script th:if="${busy}">setTimeout(() => location.replace('/project-moves'), 3000);</script>
+    </main>
+  </div>
+</body>
+</html>
