@@ -22,8 +22,8 @@ FROM eclipse-temurin:21-jre
 # a newer deploy. Empty for a local build: falls back to the Maven version.
 ARG VERSION=
 ENV APP_VERSION=$VERSION
-ARG DOCKER_CLI_VERSION=27.3.1
-ARG COMPOSE_VERSION=2.29.7
+ARG DOCKER_CLI_VERSION=29.10.2
+ARG COMPOSE_VERSION=5.8.1
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends curl ca-certificates openssh-client; \

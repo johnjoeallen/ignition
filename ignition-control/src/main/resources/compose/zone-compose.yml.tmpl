@@ -74,7 +74,7 @@ services:
         limits: { cpus: "${CPU_FORGEJO}", memory: "${MEM_FORGEJO}" }
 
   dind:
-    image: docker:27-dind
+    image: docker:29-dind
     container_name: zone-${ZONE_SLUG}-dind
     restart: unless-stopped
     privileged: true

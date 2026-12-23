@@ -32,7 +32,7 @@ volumes:
 
 services:
   traefik:
-    image: traefik:${TRAEFIK_VERSION:-v3.6}
+    image: traefik:${TRAEFIK_VERSION:-v3.8}
     restart: unless-stopped
     command:
       - --providers.docker=true

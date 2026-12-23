@@ -67,10 +67,10 @@ volumes:
 
 services:
   traefik:
-    # v3.5+ negotiates the Docker API version; older tags pin 1.24 and fail
-    # against a modern daemon ("client version 1.24 is too old"). If you must
-    # stay on an old Traefik, set DOCKER_MIN_API_VERSION=1.24 on the daemon.
-    image: traefik:${TRAEFIK_VERSION:-v3.5}
+    # Stay on 3.6.7 or later. Older tags (3.5 included) talk Docker API 1.24, which Docker 29 refuses
+    # ("client version 1.24 is too old"), so they route to no containers at all; and 3.6.4-3.6.6 reject
+    # %2F in paths, which breaks Forgejo. A TRAEFIK_VERSION line in .env overrides this default.
+    image: traefik:${TRAEFIK_VERSION:-v3.8}
     restart: unless-stopped
     command:
       - --providers.docker=true

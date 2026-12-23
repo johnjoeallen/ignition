@@ -58,7 +58,7 @@ public class TeamMoveService {
 
     private static final Logger log = LoggerFactory.getLogger(TeamMoveService.class);
     private static final Pattern ANONYMOUS = Pattern.compile("[0-9a-f]{64}");
-    static final String DIND_IMAGE = "docker:27-dind";   // as in zone-compose.yml.tmpl
+    static final String DIND_IMAGE = "docker:29-dind";   // as in zone-compose.yml.tmpl
 
     private final MoveStore store;
     private final MoveLock lock;
