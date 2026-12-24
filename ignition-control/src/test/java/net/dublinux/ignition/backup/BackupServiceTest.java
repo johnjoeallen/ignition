@@ -129,7 +129,7 @@ class BackupServiceTest {
         docker.add(OLD, "web", "app-qb-shop", true);
         docker.add(OLD, "db", "app-qb-shop", true);
         docker.add(OLD, "asleep", "app-qb-idle", false);
-        docker.volumes.get(OLD).putAll(Map.of(GIT, "repos", "zone-qb-dind-data", "cache", DB, "rows"));
+        docker.volumes.get(OLD).putAll(Map.of(GIT, "repos", "zone-qb-dind-data", "cache", "zone-qb-dind-rootless-data", "cache", DB, "rows"));
         svc = service();
     }
 

@@ -110,11 +110,17 @@ public class TeamStack {
     public List<Volume> teamVolumes(String slug, String host) {
         var mine = ownedBy(slug);
         return volumes.composeVolumes(host).stream()
-                .filter(v -> mine.test(v.project()) && !v.name().equals(cacheVolume(slug)))
+                .filter(v -> mine.test(v.project()) && !v.name().equals(cacheVolume(slug))
+                        && !v.name().equals(oldCacheVolume(slug)))
                 .sorted(java.util.Comparator.comparing(Volume::name)).toList();
     }
 
     public static String cacheVolume(String slug) {
+        return "zone-" + slug + "-dind-rootless-data";
+    }
+
+    /** The build cache from before the sandbox ran rootless; only root can use it, so it is removed, never copied. */
+    public static String oldCacheVolume(String slug) {
         return "zone-" + slug + "-dind-data";
     }
 

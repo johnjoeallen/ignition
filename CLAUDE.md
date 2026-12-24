@@ -40,8 +40,8 @@ Per zone:
 
 - **git hosting + PRs/issues + CI + container registry** — one Forgejo
   instance at `git.<slug>.<BASE_DOMAIN>` (no separate GitLab/Woodpecker/registry:2)
-- **isolated build sandbox** — a `docker:dind` sidecar, so one zone's CI can
-  never see another zone's containers/images/network
+- **isolated build sandbox** — a rootless `docker:dind-rootless` sidecar, so one zone's CI can
+  never see another zone's containers/images/network, or become root on the node
 - **any number of live apps** — CI builds + pushes an image on a release, then
   POSTs the control plane, which runs it at `<app>.apps.<slug>.<BASE_DOMAIN>`
 

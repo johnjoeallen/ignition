@@ -188,7 +188,7 @@ flowchart TB
 
         subgraph z["zone-&lt;slug&gt; stack (one per team)"]
             fj["Forgejo<br/>web · git · Actions · registry"]
-            dind["docker:dind<br/>private build engine (privileged, zone net only)"]
+            dind["docker:dind<br/>private build engine (rootless, zone net only)"]
             run["Forgejo runner<br/>DOCKER_HOST → dind"]
         end
 
@@ -223,7 +223,7 @@ flowchart TB
 flowchart LR
     subgraph net["network zone-&lt;slug&gt; (private to the team)"]
         fj["Forgejo 11<br/>:3000 — web, git-over-HTTPS,<br/>Actions API, OCI registry"]
-        dind["docker:dind<br/>--host tcp://0.0.0.0:2375<br/>privileged"]
+        dind["docker:dind<br/>--host tcp://0.0.0.0:2375<br/>rootless"]
         run["forgejo-runner<br/>labels: ubuntu-latest, docker-cli<br/>DOCKER_HOST=tcp://dind:2375"]
     end
     fj <-->|"poll for jobs, stream logs"| run
@@ -234,7 +234,7 @@ flowchart LR
 | Container | Purpose | Network |
 |---|---|---|
 | **Forgejo** | Git host, pull requests, Actions, **and the container registry** — one origin, `git.<slug>.<domain>` | `zone-<slug>` **and** `traefik-public` |
-| **docker:dind** | The team's private build engine. Privileged, but reachable only from the zone network; never bind-mounts a host socket | `zone-<slug>` only |
+| **docker:dind** | The team's private build engine. Runs rootless (the container is still privileged), reachable only from the zone network; never bind-mounts a host socket | `zone-<slug>` only |
 | **forgejo-runner** | Picks up Actions jobs, runs each job step in a container **inside DinD** (`network: host` = the DinD namespace, which is on the zone net) | `zone-<slug>` only |
 
 Runner registration is two-phase (chicken-and-egg): bring up Forgejo + DinD,

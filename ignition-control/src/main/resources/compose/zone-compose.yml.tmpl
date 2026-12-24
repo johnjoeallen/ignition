@@ -24,7 +24,7 @@ volumes:
   forgejo-data:
     name: zone-${ZONE_SLUG}-forgejo-data
   dind-data:
-    name: zone-${ZONE_SLUG}-dind-data
+    name: zone-${ZONE_SLUG}-dind-rootless-data
   runner-data:
     name: zone-${ZONE_SLUG}-runner-data
 
@@ -73,8 +73,12 @@ services:
       resources:
         limits: { cpus: "${CPU_FORGEJO}", memory: "${MEM_FORGEJO}" }
 
+  # Rootless: CI jobs can ask this engine for privileged containers, so it must not be root on the node.
+  # "privileged" is still needed to start it, but dockerd and everything under it run as an ordinary user.
   dind:
-    image: docker:29-dind
+    image: docker:29-dind-rootless
+    # jobs share dockerd's own network namespace and reach it as "dind" (runner-config.yml)
+    hostname: dind
     container_name: zone-${ZONE_SLUG}-dind
     restart: unless-stopped
     privileged: true
@@ -82,8 +86,10 @@ services:
     command: ["--host=tcp://0.0.0.0:2375"]
     environment:
       DOCKER_TLS_CERTDIR: ""
+      # so "docker exec zone-<slug>-dind docker ..." finds the rootless socket
+      DOCKER_HOST: unix:///run/user/1000/docker.sock
     volumes:
-      - dind-data:/var/lib/docker
+      - dind-data:/home/rootless/.local/share/docker
     deploy:
       resources:
         limits: { cpus: "${CPU_DIND}", memory: "${MEM_DIND}" }
