@@ -5,11 +5,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.springframework.security.web.webauthn.api.AuthenticatorSelectionCriteria;
 import org.springframework.security.web.webauthn.api.CredentialRecord;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialCreationOptions;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialRequestOptions;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialRpEntity;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialUserEntity;
+import org.springframework.security.web.webauthn.api.ResidentKeyRequirement;
+import org.springframework.security.web.webauthn.api.UserVerificationRequirement;
 import org.springframework.security.web.webauthn.management.PublicKeyCredentialCreationOptionsRequest;
 import org.springframework.security.web.webauthn.management.PublicKeyCredentialRequestOptionsRequest;
 import org.springframework.security.web.webauthn.management.PublicKeyCredentialUserEntityRepository;
@@ -62,10 +65,20 @@ public class PasskeyRelyingParty implements WebAuthnRelyingPartyOperations {
     private WebAuthnRelyingPartyOperations current() {
         String browser = RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes s
                 ? s.getRequest().getHeader("Origin") : null;
-        return perOrigin.computeIfAbsent(originFor(browser), o -> new Webauthn4JRelyingPartyOperations(
-                userEntities, credentials,
-                PublicKeyCredentialRpEntity.builder().name("Ignition").id(URI.create(o).getHost()).build(),
-                Set.of(o)));
+        return perOrigin.computeIfAbsent(originFor(browser), this::operationsFor);
+    }
+
+    private WebAuthnRelyingPartyOperations operationsFor(String origin) {
+        var operations = new Webauthn4JRelyingPartyOperations(userEntities, credentials,
+                PublicKeyCredentialRpEntity.builder().name("Ignition").id(URI.create(origin).getHost()).build(),
+                Set.of(origin));
+        // The library only prefers verification; "required" makes it refuse a response where the device did not
+        // check the person (fingerprint, face or PIN), so holding a security key is not enough.
+        operations.setCustomizeRequestOptions(o -> o.userVerification(UserVerificationRequirement.REQUIRED));
+        operations.setCustomizeCreationOptions(o -> o.authenticatorSelection(AuthenticatorSelectionCriteria.builder()
+                .residentKey(ResidentKeyRequirement.REQUIRED).userVerification(UserVerificationRequirement.REQUIRED)
+                .build()));
+        return operations;
     }
 
     @Override

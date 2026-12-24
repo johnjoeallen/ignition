@@ -244,7 +244,8 @@ current Forgejo value is recorded. Never read `IGN_PRIVATE_REPOS` for an existin
 **code repo**, not the app's runtime URL (task 4's per-app `visibility`).
 
 **Passkeys replace the password once an account has them.** Anyone can add passkeys on `/account` (the email
-in the top bar); one passkey turns password sign-in off, a platform admin needs two. A refused password fails like a
+in the top bar); one passkey turns password sign-in off, a platform admin needs two. The device must check the person
+(user verification is `required`), so a security key needs a PIN set. A refused password fails like a
 wrong one. Lost passkey: **Forgot password or lost passkey** emails a one-time sign-in link (15 min, 5 for a platform
 admin; the owner is mailed when it is used); a platform admin can also **Clear** passkeys on the Users page. The site a
 passkey belongs to is `IGN_PUBLIC_URL` or `https://<BASE_DOMAIN>`, so changing that host orphans passkeys.
