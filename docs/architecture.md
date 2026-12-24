@@ -212,8 +212,10 @@ service plus any Postgres / Redis / queue it declares — as one compose project
 `app-<slug>-<name>`. `AppComposeBuilder` transforms it first: the one
 `ignition.web: "true"` service gets the CI image and the Traefik router and
 joins `traefik-public`; every other service is pinned to the project's private
-network with a resource limit and no router; `privileged`, host namespaces and
-bind mounts are rejected, host `ports:` stripped (local-only settings live in
+network with a resource limit and no router. Only known-safe keys are accepted
+(`privileged`, host namespaces, bind mounts, external networks and lifecycle
+hooks fail the deploy), `${VAR}` comes only from the app's own `.env` and
+secrets, host `ports:` are stripped (local-only settings live in
 `compose.override.yaml`, which the platform never reads). A repo with no
 `compose.yaml` gets a synthesised single-service deploy. Teardown is
 `docker compose -p <project> down -v` with no file, so a multi-service app's

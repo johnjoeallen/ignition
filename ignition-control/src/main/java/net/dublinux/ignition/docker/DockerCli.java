@@ -100,8 +100,8 @@ public class DockerCli {
         var stop = new java.util.concurrent.atomic.AtomicBoolean();
         var stalled = new java.util.concurrent.atomic.AtomicBoolean();
         try {
-            from = new ProcessBuilder(fromCommand).start();
-            to = new ProcessBuilder(toCommand).start();
+            from = process(fromCommand).start();
+            to = process(toCommand).start();
             from.getOutputStream().close();
             final Process src = from;
             final Process dst = to;
@@ -191,13 +191,30 @@ public class DockerCli {
         }
     }
 
+    /**
+     * Docker gets only what it needs from our environment. Compose fills {@code ${VAR}} in a file from it, and the
+     * control plane's holds the platform's keys.
+     */
+    static ProcessBuilder process(List<String> cmd) {
+        var builder = new ProcessBuilder(cmd);
+        if (cmd.get(0).equals("docker")) {
+            builder.environment().keySet().removeIf(k -> !dockerMayRead(k));
+        }
+        return builder;
+    }
+
+    static boolean dockerMayRead(String name) {
+        return name.startsWith("DOCKER_") || name.startsWith("XDG_") || name.toUpperCase(java.util.Locale.ROOT).endsWith("_PROXY")
+                || List.of("PATH", "HOME", "USER", "TMPDIR", "LANG", "SSH_AUTH_SOCK").contains(name);
+    }
+
     private Result run(List<String> cmd, String stdin) {
         return run(cmd, stdin, DEFAULT_TIMEOUT_S);
     }
 
     private Result run(List<String> cmd, String stdin, int timeoutSeconds) {
         try {
-            Process p = new ProcessBuilder(cmd).redirectErrorStream(false).start();
+            Process p = process(cmd).redirectErrorStream(false).start();
             if (stdin != null) {
                 try (var os = p.getOutputStream()) {
                     os.write(stdin.getBytes(StandardCharsets.UTF_8));

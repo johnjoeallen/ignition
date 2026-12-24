@@ -147,8 +147,10 @@ and applies a transform that is the security boundary: exactly one service
 (`labels: {ignition.web: "true"}`) gets its image replaced by the `/deploy`
 image, joins `traefik-public`, and gets the Traefik router labels; every other
 service is pinned to the project's private network with a resource limit and no
-router; `privileged` / `cap_add` / host namespaces / bind mounts are rejected,
-host `ports:` / `container_name` stripped (put them in `compose.override.yaml`,
+router. `ComposeRules` is an **allow-list**: any other key fails the deploy, as do bind mounts, external or named
+networks and another team's registry; `${VAR}` is filled only from the app's `.env` and secrets; a team's own
+routing labels are removed; and `docker` is run without the control plane's environment. Don't turn it back into a
+deny-list. Host `ports:` / `container_name` are stripped (put them in `compose.override.yaml`,
 which the platform never reads); images are open with a small
 `ignition.services.blocked-images` blocklist. A repo with no `compose.yaml`
 falls back to a synthesised single-service deploy (what `app-compose.tmpl` used
