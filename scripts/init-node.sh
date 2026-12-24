@@ -4,11 +4,15 @@
 #
 #   scripts/init-node.sh --pubkey "<controller ssh public key>" [options]
 #
+# Run again with no options to update a node: the account, the node Traefik's addresses and the
+# trusted controller come from the node Traefik already there, and the key is already authorised.
+# An option given on the command line wins.
+#
 # Service account / SSH
 #   --user NAME         service account to create and set up: key-only login,
 #                       docker access, no sudo.            (default: ign-mgr)
 #   --self              skip the service account; set up the invoking user
-#   --pubkey KEY        REQUIRED. The controller's SSH public key (Nodes page in the
+#   --pubkey KEY        Required the first time. The controller's SSH public key (Nodes page in the
 #                       console) -> appended to the account's authorized_keys
 #   --install           apt-install what is missing (docker-ce + compose plugin,
 #                       openssh-server, wireguard-tools). Debian/Ubuntu only.
@@ -47,12 +51,12 @@
 # Idempotent: safe to re-run. Existing users, keys and WireGuard configs are kept.
 set -euo pipefail
 
-NODEUSER="ign-mgr" PUBKEY="" CORE=0 INSTALL=0 NODE_TRAEFIK=0 BIND_ADDR="" TRUSTED_IP=""
+NODEUSER="ign-mgr" USER_SET=0 PUBKEY="" CORE=0 INSTALL=0 NODE_TRAEFIK=0 BIND_ADDR="" TRUSTED_IP=""
 WG_ADDR="" WG_PEER_PUB="" WG_PEER_ALLOWED="" WG_PEER_ENDPOINT="" WG_PORT="" WG_IF="wg0"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --user)             NODEUSER="${2:?--user needs a name}"; shift 2 ;;
-    --self)             NODEUSER=""; shift ;;
+    --user)             NODEUSER="${2:?--user needs a name}"; USER_SET=1; shift 2 ;;
+    --self)             NODEUSER=""; USER_SET=1; shift ;;
     --pubkey)           PUBKEY="${2:?--pubkey needs a value}"; shift 2 ;;
     --install)          INSTALL=1; shift ;;
     --core)             CORE=1; shift ;;
@@ -65,7 +69,7 @@ while [ $# -gt 0 ]; do
     --wg-peer-endpoint) WG_PEER_ENDPOINT="${2:?}"; shift 2 ;;
     --wg-listen-port)   WG_PORT="${2:?}"; shift 2 ;;
     --wg-iface)         WG_IF="${2:?}"; shift 2 ;;
-    -h|--help)          sed -n '2,47p' "$0"; exit 0 ;;
+    -h|--help)          sed -n '2,51p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -75,9 +79,8 @@ note() { printf '       %s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die()  { printf '  FAIL %s\n' "$*" >&2; exit 1; }
 
-[ -n "$PUBKEY" ] || die "--pubkey is required: the controller's SSH public key (console -> Nodes)"
 case "$PUBKEY" in
-  ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*\ *|sk-*\ *) ;;
+  ""|ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*\ *|sk-*\ *) ;;
   *) die "--pubkey doesn't look like an SSH public key (expected 'ssh-ed25519 AAAA… comment')" ;;
 esac
 
@@ -91,14 +94,42 @@ fi
 [ "$(id -u)" -ne 0 ] || die "run as a normal sudo-capable user, not root (the service account is created for you)"
 sudo -n true 2>/dev/null || sudo -v || die "sudo is required"   # -v alone prompts when any sudoers entry needs a password
 
+# ---------------------------------------------------------------- previous run
+# The node Traefik started by an earlier run holds the settings it was given.
+OLD=""
+if [ "$CORE" = 0 ] && command -v docker >/dev/null; then
+  OLD="$(sudo docker ps -aq --filter label=com.docker.compose.project=ignition-core \
+           --filter label=com.docker.compose.service=traefik | head -1 || true)"
+fi
+OLD_DIR=""
+[ -z "$OLD" ] || OLD_DIR="$(sudo docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$OLD")"
+# only the node Traefik runs from <home>/ignition-node; a --core one is left alone
+case "$OLD_DIR" in */ignition-node) NODE_TRAEFIK=1 ;; *) OLD="" ;; esac
+
+if [ -n "$OLD" ] && [ "$USER_SET" = 0 ]; then
+  owner="$(sudo stat -c %U "$OLD_DIR" 2>/dev/null || true)"
+  [ -z "$owner" ] || [ "$owner" = root ] || NODEUSER="$owner"
+  [ "$NODEUSER" != "$USER" ] || NODEUSER=""
+fi
+
 if [ "$NODE_TRAEFIK" = 1 ]; then
   [ -n "$BIND_ADDR" ] || BIND_ADDR="${WG_ADDR%%/*}"
-  BIND_ADDR="${BIND_ADDR// /}"; TRUSTED_IP="${TRUSTED_IP// /}"
   [ -n "$TRUSTED_IP" ] || TRUSTED_IP="$WG_PEER_ALLOWED"
+  if [ -n "$OLD" ]; then
+    [ -n "$BIND_ADDR" ] || BIND_ADDR="$(sudo docker inspect -f '{{range index .HostConfig.PortBindings "80/tcp"}}{{println .HostIp}}{{end}}' "$OLD" | grep . | paste -sd, - || true)"
+    [ -n "$TRUSTED_IP" ] || TRUSTED_IP="$(sudo docker inspect -f '{{range .Args}}{{println .}}{{end}}' "$OLD" | sed -n 's/.*forwardedheaders\.trustedips=//Ip')"
+  fi
+  BIND_ADDR="${BIND_ADDR// /}"; TRUSTED_IP="${TRUSTED_IP// /}"
   [ -n "$BIND_ADDR" ] && [ -n "$TRUSTED_IP" ] \
     || die "--node-traefik needs an address to bind and a controller to trust: --wg-address/--wg-peer-allowed, or --bind-addr and --trusted-ip"
 fi
 [ "$NODE_TRAEFIK" = 0 ] || [ "$CORE" = 0 ] || die "--node-traefik and --core are alternatives (both define the ignition-core project)"
+
+if [ -z "$PUBKEY" ]; then
+  home="$(getent passwd "${NODEUSER:-$USER}" | cut -d: -f6 || true)"   # no such account yet on a first run
+  [ -n "$home" ] && sudo test -s "$home/.ssh/authorized_keys" || die "--pubkey is required the first time: the controller's SSH public key (console -> Nodes)"
+fi
+[ -z "$OLD" ] || printf '  using the existing node settings: account %s, bind %s, trust %s\n' "${NODEUSER:-$USER}" "$BIND_ADDR" "$TRUSTED_IP"
 
 APT=0; command -v apt-get >/dev/null && APT=1
 pkg_install() {
@@ -186,9 +217,13 @@ D ps >/dev/null 2>&1 || die "'docker ps' fails as $TARGET"
 ok "docker ps works as $TARGET"
 
 step "controller SSH key"
+if [ -z "$PUBKEY" ]; then
+  ok "no --pubkey given: the keys already authorised for $TARGET are kept"
+else
 AS bash -c 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
             grep -qxF "$1" ~/.ssh/authorized_keys || echo "$1" >> ~/.ssh/authorized_keys' _ "$PUBKEY"
 ok "key authorized for $TARGET"
+fi
 
 step "shared network + volumes (what the core stack and ignition-control expect)"
 D network inspect traefik-public >/dev/null 2>&1 || D network create traefik-public >/dev/null

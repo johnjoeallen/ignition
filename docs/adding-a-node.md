@@ -99,6 +99,15 @@ scripts/init-node.sh --install \
   --node-traefik
 ```
 
+To update a node later (new Traefik or Watchtower version), pull and run it with no options:
+
+```bash
+git pull --ff-only && scripts/init-node.sh
+```
+
+It reuses the account, addresses and trusted controller of the node Traefik already there, and keeps the
+authorised key. An option you give wins.
+
 `--node-traefik` starts the node's internal-only Traefik and Watchtower
 (`templates/traefik-node-compose.yml`), bound to the `--wg-address` IP on `:80`, trusting
 `X-Forwarded-*` only from `--wg-peer-allowed` (the controller).
