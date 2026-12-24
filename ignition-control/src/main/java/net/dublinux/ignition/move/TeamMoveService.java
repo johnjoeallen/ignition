@@ -51,14 +51,14 @@ import org.springframework.stereotype.Service;
  * it, the old node keeps the whole stopped stack until a platform admin either {@link #confirm}s — the only thing
  * here that deletes a team's data — or {@link #revert}s to it.
  *
- * <p>The CI build cache ({@code dind-data}) is not copied; it refills.
+ * <p>The CI build cache ({@code dind-rootless-data}) is not copied; it refills.
  */
 @Service
 public class TeamMoveService {
 
     private static final Logger log = LoggerFactory.getLogger(TeamMoveService.class);
     private static final Pattern ANONYMOUS = Pattern.compile("[0-9a-f]{64}");
-    static final String DIND_IMAGE = "docker:29-dind";   // as in zone-compose.yml.tmpl
+    static final String DIND_IMAGE = "docker:29-dind";   // copy helper; runs as root
 
     private final MoveStore store;
     private final MoveLock lock;
@@ -220,6 +220,7 @@ public class TeamMoveService {
         }
         Set<String> known = new java.util.HashSet<>(mine.stream().map(Volume::name).toList());
         known.add(TeamStack.cacheVolume(slug));
+        known.add(TeamStack.oldCacheVolume(slug));
         List<String> args = new ArrayList<>(List.of("inspect", "-f",
                 "{{$c := .Name}}{{range .Mounts}}{{$c}}\t{{.Type}}\t{{.Name}}\t{{.Destination}}\n{{end}}"));
         here.forEach(c -> args.add(c.id()));
@@ -663,6 +664,7 @@ public class TeamMoveService {
                         docker.docker(host, List.of("network", "prune", "-f", "--filter", "label=com.docker.compose.project=" + p)));
                 m.volumes().forEach(v -> volumes.remove(host, v));
                 volumes.remove(host, TeamStack.cacheVolume(slug));
+                volumes.remove(host, TeamStack.oldCacheVolume(slug));
                 volumes.remove(host, ForgejoUpgradeService.restoreVolume(slug));
                 List<String> left = stack.teamVolumes(slug, host).stream().map(Volume::name).toList();
                 return m.volumes().size() + " volumes deleted" + (left.isEmpty() ? "" : "; not part of the move, so left alone: " + left);

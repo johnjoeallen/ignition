@@ -79,7 +79,7 @@ flowchart LR
     subgraph zone["zone-&lt;slug&gt;  ·  compose project zone-&lt;slug&gt;  ·  on its assigned node"]
         direction TB
         forgejo["Forgejo<br/>web · git · Actions · registry"]
-        dind["docker:dind<br/>private build engine<br/>(privileged, zone network only)"]
+        dind["docker:dind<br/>private build engine<br/>(rootless, zone network only)"]
         runner["Forgejo runner<br/>DOCKER_HOST → dind"]
         forgejo <--> runner
         runner --> dind

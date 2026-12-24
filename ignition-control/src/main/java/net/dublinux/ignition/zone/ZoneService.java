@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import tools.jackson.databind.JsonNode;
+import net.dublinux.ignition.move.TeamStack;
 import net.dublinux.ignition.app.AppRepository;
 import net.dublinux.ignition.app.DeployedApp;
 import net.dublinux.ignition.config.IgnitionProperties;
@@ -173,6 +174,7 @@ public class ZoneService {
 
         // the Forgejo upgrade restore point is a plain volume, not part of the compose project
         docker.docker(dockerHost, List.of("volume", "rm", "-f", "zone-" + slug + "-forgejo-restore"));
+        docker.docker(dockerHost, List.of("volume", "rm", "-f", TeamStack.oldCacheVolume(slug)));
 
         zones.delete(slug);                    // cascades zone_secret + app rows
         statuses.deleteById(slug);
@@ -1604,7 +1606,7 @@ public class ZoneService {
      * plain {@code down} + {@code up -d}, deliberately never {@code -v} — so
      * a change to {@code zone-compose.yml.tmpl} (a new Traefik label, an
      * image bump) reaches zones that are already running. Volumes
-     * (forgejo-data, dind-data, runner-data) are untouched either way, so no
+     * (forgejo-data, dind-rootless-data, runner-data) are untouched either way, so no
      * zone data — repos, Forgejo's own host keys, the DB-stored tokens/PATs —
      * is at risk. Off by default ({@link IgnitionProperties#isRecreateZonesOnStart()});
      * {@code update-and-run.sh} turns it on for its own restart. Best-effort:
@@ -1626,6 +1628,8 @@ public class ZoneService {
                 DockerCli.Result up = docker.compose(host, "zone-" + slug, compose.toString(), "up", "-d");
                 if (up.ok()) {
                     log.info("zone {}: stack recreated", slug);
+                    // the cache from before the sandbox ran rootless is unused once it is up again
+                    docker.docker(host, List.of("volume", "rm", "-f", TeamStack.oldCacheVolume(slug)));
                 } else {
                     log.warn("zone {}: recreate failed: {}", slug, up.stderr().isBlank() ? up.stdout() : up.stderr());
                 }
