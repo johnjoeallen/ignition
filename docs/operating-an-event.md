@@ -94,6 +94,12 @@ Everything is in the console:
 - **Nodes → Drain** — stop placing new teams on a host.
 - **Roster** — bulk provision / teardown, and **Sweep idle teams now**.
 
+**Old builds** are removed once a day (first run 15 minutes after start). In each team's build engine, build cache and
+unused images older than `IGN_CLEANUP_KEEP_CACHE` (24h) go. In its registry, the newest `IGN_CLEANUP_KEEP_RELEASES` (5)
+release images of each repo stay; per-commit and per-`main` images go after `IGN_CLEANUP_KEEP_BUILDS` (7d). Old images
+on the node go too. Anything deployed is kept, as is any tag the seeded workflows didn't make. Deleted registry images
+can't be brought back, only rebuilt. `IGN_CLEANUP_ENABLED=false` turns the job off.
+
 The idle sweep also runs on a timer (`ignition.sweep.interval`, default 15 min):
 it reclaims any team whose `last-activity` — bumped by provisioning and every
 deploy — is older than `ignition.sweep.ttl` (default 24 h). Set

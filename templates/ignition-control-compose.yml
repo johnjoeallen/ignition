@@ -105,6 +105,11 @@ services:
       # actually fine. Applies to every team platform-wide, not per-team.
       IGN_PRIVATE_REPOS: ${IGN_PRIVATE_REPOS:-true}
       IGN_SWEEP_TTL: ${IGN_SWEEP_TTL:-24h}
+      IGN_CLEANUP_ENABLED: ${IGN_CLEANUP_ENABLED:-true}
+      IGN_CLEANUP_INTERVAL: ${IGN_CLEANUP_INTERVAL:-24h}
+      IGN_CLEANUP_KEEP_RELEASES: ${IGN_CLEANUP_KEEP_RELEASES:-5}
+      IGN_CLEANUP_KEEP_BUILDS: ${IGN_CLEANUP_KEEP_BUILDS:-7d}
+      IGN_CLEANUP_KEEP_CACHE: ${IGN_CLEANUP_KEEP_CACHE:-24h}
       # GitHub push mirror: set true to show the controls (then allow it per team on the Teams page)
       IGN_MIRROR_ENABLED: ${IGN_MIRROR_ENABLED:-false}
       # LAN-only apps (LAN-ACCESS-DESIGN.md): a second real domain whose names answer only on the LAN
