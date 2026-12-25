@@ -55,6 +55,13 @@ ignition:
   sweep:
     ttl: ${IGN_SWEEP_TTL:24h}
     interval: ${IGN_SWEEP_INTERVAL:5m}
+  cleanup:
+    # daily removal of old builds: the build engines' cache, and old pipeline images on nodes and in registries
+    enabled: ${IGN_CLEANUP_ENABLED:true}
+    interval: ${IGN_CLEANUP_INTERVAL:24h}
+    keep-releases: ${IGN_CLEANUP_KEEP_RELEASES:5}
+    keep-builds: ${IGN_CLEANUP_KEEP_BUILDS:7d}
+    keep-cache: ${IGN_CLEANUP_KEEP_CACHE:24h}
   preview:
     # how often the PR-preview reaper checks for previews whose PR has closed
     reap-interval: ${IGN_PREVIEW_REAP_INTERVAL:1h}

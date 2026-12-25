@@ -69,6 +69,7 @@ public class IgnitionProperties {
     private boolean recreateZonesOnStart = false;
 
     private final Sweep sweep = new Sweep();
+    private final Cleanup cleanup = new Cleanup();
     private final Quotas quotas = new Quotas();
     private final Services services = new Services();
     private final Proxy proxy = new Proxy();
@@ -127,6 +128,26 @@ public class IgnitionProperties {
         public void setInterval(String v) { this.interval = v; }
         public int getExpiryWarnDays() { return expiryWarnDays; }
         public void setExpiryWarnDays(int v) { this.expiryWarnDays = v; }
+    }
+
+    /** The daily removal of old builds ({@code BuildCleaner}). */
+    public static class Cleanup {
+        private boolean enabled = true;
+        /** How many of a repo's newest release images stay in the registry. */
+        private int keepReleases = 5;
+        /** Other pipeline images (per commit, per main build) stay this long in the registry. */
+        private Duration keepBuilds = Duration.ofDays(7);
+        /** Build cache and unused images in a team's build engine stay this long. */
+        private Duration keepCache = Duration.ofHours(24);
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean v) { this.enabled = v; }
+        public int getKeepReleases() { return keepReleases; }
+        public void setKeepReleases(int v) { this.keepReleases = v; }
+        public Duration getKeepBuilds() { return keepBuilds; }
+        public void setKeepBuilds(Duration v) { this.keepBuilds = v; }
+        public Duration getKeepCache() { return keepCache; }
+        public void setKeepCache(Duration v) { this.keepCache = v; }
     }
 
     public static class Sweep {
@@ -260,6 +281,7 @@ public class IgnitionProperties {
     public boolean isRecreateZonesOnStart() { return recreateZonesOnStart; }
     public void setRecreateZonesOnStart(boolean v) { this.recreateZonesOnStart = v; }
     public Sweep getSweep() { return sweep; }
+    public Cleanup getCleanup() { return cleanup; }
     public Quotas getQuotas() { return quotas; }
     public Forgejo getForgejo() { return forgejo; }
     public Mirror getMirror() { return mirror; }

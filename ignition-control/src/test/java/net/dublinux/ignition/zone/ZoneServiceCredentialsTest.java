@@ -130,4 +130,13 @@ class ZoneServiceCredentialsTest {
         }
         assertThat(deploy).contains("secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN || github.token");
     }
+
+    @Test
+    void theSeededWorkflowsNeverBuildFromOldLayers() throws IOException {
+        for (String wf : List.of("deploy.yml", "pr-preview.yml")) {
+            try (var in = getClass().getResourceAsStream("/scaffold/" + wf)) {
+                assertThat(new String(in.readAllBytes(), StandardCharsets.UTF_8)).as(wf).contains("docker build --pull --no-cache ");
+            }
+        }
+    }
 }

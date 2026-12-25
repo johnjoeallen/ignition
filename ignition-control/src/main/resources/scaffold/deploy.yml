@@ -101,7 +101,8 @@ jobs:
           # VERSION / GIT_TAG / GIT_SHA / CHANNEL reach the Dockerfile as build
           # args — declare `ARG VERSION` etc. (after the FROM of the stage that
           # uses them) to bake them in. Undeclared args are simply ignored.
-          docker build \
+          # --pull and --no-cache: a reused layer would keep the packages of an earlier build, security fixes missing.
+          docker build --pull --no-cache \
             --build-arg VERSION="$VERSION" --build-arg GIT_TAG="$GIT_TAG" \
             --build-arg GIT_SHA="${{ github.sha }}" --build-arg CHANNEL="$CHANNEL" \
             -t "$REPO:${{ github.sha }}" -t "$REPO:$TAG" .

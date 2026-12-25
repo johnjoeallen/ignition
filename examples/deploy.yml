@@ -94,7 +94,8 @@ jobs:
           fi
           echo "${{ secrets.IGNITION_FORGE_TOKEN || secrets.FORGEJO_TOKEN || github.token }}" \
             | docker login "${{ vars.REGISTRY }}" -u "${{ vars.REGISTRY_USER || github.actor }}" --password-stdin
-          docker build -t "$REPO:${{ github.sha }}" -t "$REPO:$TAG" .
+          # --pull and --no-cache: a reused layer would keep the packages of an earlier build, security fixes missing.
+          docker build --pull --no-cache -t "$REPO:${{ github.sha }}" -t "$REPO:$TAG" .
           docker push "$REPO:${{ github.sha }}"
           docker push "$REPO:$TAG"
           echo "IMAGE=$REPO:$TAG" >> "$GITHUB_ENV"
