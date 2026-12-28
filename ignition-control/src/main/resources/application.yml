@@ -62,6 +62,9 @@ ignition:
     keep-releases: ${IGN_CLEANUP_KEEP_RELEASES:5}
     keep-builds: ${IGN_CLEANUP_KEEP_BUILDS:7d}
     keep-cache: ${IGN_CLEANUP_KEEP_CACHE:24h}
+  issues:
+    # how often open issues with no branch (opened outside the console) are given one
+    branch-interval: ${IGN_ISSUE_BRANCH_INTERVAL:10s}
   preview:
     # how often the PR-preview reaper checks for previews whose PR has closed
     reap-interval: ${IGN_PREVIEW_REAP_INTERVAL:1h}

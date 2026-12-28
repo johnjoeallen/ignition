@@ -896,24 +896,53 @@ public class ZoneService {
     }
 
     /**
+     * Gives every open issue in the team its branch, without anyone looking at it. An issue opened outside the
+     * console (Forgejo's own UI, the API, {@code tea}) has none until this runs. A project being moved between
+     * teams is left alone: its branches are compared with the copy.
+     */
+    public void createMissingIssueBranches(String slug) {
+        var res = forgejo.get(slug, "/orgs/" + slug + "/repos?limit=50");
+        if (!res.ok() || res.body() == null || !res.body().isArray()) {
+            return;
+        }
+        for (JsonNode r : res.body()) {
+            if (r.path("open_issues_count").asInt() == 0) {
+                continue;
+            }
+            String repo = r.path("name").asText("");
+            try {
+                moveLock.requireNotMoving(slug, repo);
+            } catch (net.dublinux.ignition.move.MoveLock.ProjectIsMoving e) {
+                continue;
+            }
+            issues(slug, repo);
+        }
+    }
+
+    /**
      * An open issue always has its branch — but a re-opened issue doesn't:
      * closing one deletes the branch (see {@link #closePrForIssue}), and
      * Forgejo's own reopen doesn't bring it back. Nothing tells us about a
-     * reopen (no webhook), so this runs whenever open issues are listed:
-     * one branch-list call, and any open issue whose derived branch is
-     * missing gets it created off {@code main}. Best-effort, as the bot —
+     * new or reopened issue (no webhook), so this runs whenever open issues
+     * are listed, by a page or by {@link IssueBranchKeeper}: any open issue
+     * whose derived branch is missing gets it created off {@code main}. Best-effort, as the bot —
      * a failure is logged and retried on the next listing.
      */
     private void ensureIssueBranches(String slug, String repo, List<IssueView> open) {
         if (open.isEmpty()) {
             return;
         }
-        var res = forgejo.get(slug, "/repos/%s/%s/branches?limit=100".formatted(slug, repo));
-        if (!res.ok() || res.body() == null || !res.body().isArray()) {
-            return; // can't tell what exists — don't guess
-        }
         java.util.Set<String> existing = new java.util.HashSet<>();
-        res.body().forEach(b -> existing.add(b.path("name").asText("")));
+        for (int page = 1; page <= 20; page++) { // Forgejo returns at most 50 a page
+            var res = forgejo.get(slug, "/repos/%s/%s/branches?limit=50&page=%d".formatted(slug, repo, page));
+            if (!res.ok() || res.body() == null || !res.body().isArray()) {
+                return; // can't tell what exists — don't guess
+            }
+            res.body().forEach(b -> existing.add(b.path("name").asText("")));
+            if (res.body().size() < 50) {
+                break;
+            }
+        }
         for (IssueView i : open) {
             if (existing.contains(i.branchName())) {
                 continue;
@@ -1274,6 +1303,10 @@ public class ZoneService {
         putFile(slug, name, ".env", scaffold("app.env"),
                 "ignition: add .env (runtime config, read at the deployed commit)");
         putFile(slug, name, ".gitignore", scaffold("gitignore"), "ignition: add .gitignore");
+        if (!existed) {   // only a new project: the team's own copy is theirs to edit
+            putFile(slug, name, ".claude/skills/ignition-workflow/SKILL.md", scaffold("ignition-workflow-skill.md"),
+                    "ignition: add the ignition-workflow skill for Claude Code");
+        }
         if (!existed) {
             putFile(slug, name, ".forgejo/workflows/pr-preview.yml", scaffold("pr-preview.yml"),
                     "ignition: add the PR-preview workflow (deploy-preview label)");
