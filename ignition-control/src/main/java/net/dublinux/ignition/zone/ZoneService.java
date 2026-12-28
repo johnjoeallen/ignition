@@ -848,10 +848,19 @@ public class ZoneService {
      * the same deterministic way, so nothing about the branch/PR/merge chain
      * for an issue ever needs to be stored; it's re-derived from the issue
      * number and title every time.
+     *
+     * <p>Cut to {@link #MAX_BRANCH_NAME}, because Forgejo refuses a longer
+     * name in its API and web UI. A name that already fits is left exactly as
+     * it was, so existing branches still match their issue.
      */
-    private static String issueBranch(int number, String title) {
-        return number + "-" + TeamNameSuggester.slugify(title);
+    static String issueBranch(int number, String title) {
+        String name = number + "-" + TeamNameSuggester.slugify(title);
+        return name.length() <= MAX_BRANCH_NAME
+                ? name
+                : name.substring(0, MAX_BRANCH_NAME).replaceAll("-+$", "");
     }
+
+    static final int MAX_BRANCH_NAME = 100;
 
     public record IssueView(int number, String title, String htmlUrl, String branchName) {}
 
