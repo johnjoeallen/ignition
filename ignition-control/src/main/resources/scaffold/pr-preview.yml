@@ -37,10 +37,11 @@ jobs:
     runs-on: docker-cli
     steps:
       - name: Prepare job tools
-        run: apk add --no-cache nodejs curl
+        run: apk add --no-cache nodejs curl git git-lfs
 
       - uses: actions/checkout@v4
         with:
+          lfs: true
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Build, push, deploy

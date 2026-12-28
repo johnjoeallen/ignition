@@ -145,3 +145,12 @@ capacity per node.
   sandbox, a rewards engine, a signing service, an LLM gateway) and sandbox API
   proxies that carry the org's test keys so no app ever sees one (`CLAUDE.md`,
   task 3). An app's own infra (Postgres, Redis) stays in its Dockerfile.
+
+## Git LFS
+
+Every team's Forgejo has Git LFS on. A team made before that setting gets it from **Apply git settings** on the Teams
+page, which restarts its git (a running CI job may fail). Then run **Refresh workflows** and merge its PR, so CI
+checks out the real files rather than LFS pointers.
+
+LFS covers only files tracked with `git lfs track` (run `git lfs install` once per machine). Files already committed
+stay in ordinary git history. The GitHub mirror does not copy LFS files.

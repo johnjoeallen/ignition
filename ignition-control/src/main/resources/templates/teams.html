@@ -10,11 +10,20 @@
           <form method="post" th:action="@{/upgrades/check}" class="d-inline">
             <button class="btn btn-outline-secondary btn-sm" title="Look for a newer Forgejo patch for every team"><i class="bi bi-arrow-repeat"></i> Check for git updates</button>
           </form>
+          <form method="post" th:action="@{/git-settings/apply}" class="d-inline"
+                onsubmit="return confirm('Apply the current git settings (including Git LFS) to every team? Each team whose settings are out of date has its git restarted: a short outage, and a running CI job may fail.')">
+            <button class="btn btn-outline-secondary btn-sm" title="Turn on Git LFS for existing teams"><i class="bi bi-gear"></i> Apply git settings</button>
+          </form>
           <a class="btn btn-outline-secondary btn-sm" href="/roster"><i class="bi bi-list-check"></i> Roster</a>
           <a class="btn btn-accent btn-sm" href="/teams/new"><i class="bi bi-plus-lg"></i> New team</a>
         </div>
       </div>
       <div class="alert alert-success" th:if="${param.m != null}" th:text="${#strings.replace(param.m[0],'+',' ')}">ok</div>
+      <div class="alert" th:if="${isPlatformAdmin and gitSettings != null}"
+           th:classappend="${gitSettings.failed().isEmpty()} ? 'alert-info' : 'alert-warning'">
+        <span th:text="|Git settings ${gitSettings.running() ? 'being applied' : 'applied'}: ${gitSettings.done()} of ${gitSettings.total()} teams|">progress</span>
+        <span th:unless="${gitSettings.failed().isEmpty()}" th:text="|— not done: ${#strings.listJoin(gitSettings.failed(), ', ')}|">failed</span>
+      </div>
 
       <style>
         .team-expander { border: 0; background: none; padding: 0 .35rem 0 0; color: var(--bs-secondary-color); line-height: 1; }

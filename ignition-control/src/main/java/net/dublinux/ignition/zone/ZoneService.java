@@ -654,6 +654,20 @@ public class ZoneService {
         }
     }
 
+    /**
+     * Brings one team's Forgejo up to the current compose template, leaving the CI engine and runner alone.
+     * Compose recreates it only if its configuration changed, so this is safe to repeat.
+     */
+    public void applyForgejoSettings(Zone zone) {
+        try (var hold = moveLock.enter(zone.slug())) {
+            var r = docker.compose(dockerHost(zone), "zone-" + zone.slug(), render.zoneCompose(zone).toString(),
+                    "up", "-d", "--no-deps", "forgejo");
+            if (!r.ok()) {
+                throw new IllegalStateException(r.stderr().isBlank() ? r.stdout() : r.stderr());
+            }
+        }
+    }
+
     /** Waits (Forgejo may be restarting) for an unauthenticated request for the org to succeed. */
     private boolean anonymousCanViewOrg(String slug) {
         for (int i = 0; i < 30; i++) {

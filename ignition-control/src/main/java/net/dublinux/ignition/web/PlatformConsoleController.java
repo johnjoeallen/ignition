@@ -42,6 +42,7 @@ public class PlatformConsoleController {
     private final net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades;
     private final net.dublinux.ignition.move.TeamMoveService moves;
     private final net.dublinux.ignition.backup.BackupService backups;
+    private final net.dublinux.ignition.zone.GitSettingsRollout gitSettings;
 
     public PlatformConsoleController(NodeService nodes, NodeSshKey sshKey, ZoneService zones, AppService apps,
                                      ProvisioningService provisioning, CurrentUser currentUser,
@@ -49,7 +50,9 @@ public class PlatformConsoleController {
                                      net.dublinux.ignition.zone.QuotaService quotas,
                                      net.dublinux.ignition.upgrade.ForgejoUpgradeService upgrades,
                                      net.dublinux.ignition.move.TeamMoveService moves,
-                                     net.dublinux.ignition.backup.BackupService backups) {
+                                     net.dublinux.ignition.backup.BackupService backups,
+                                     net.dublinux.ignition.zone.GitSettingsRollout gitSettings) {
+        this.gitSettings = gitSettings;
         this.backups = backups;
         this.moves = moves;
         this.quotas = quotas;
@@ -119,6 +122,7 @@ public class PlatformConsoleController {
             model.addAttribute("lastMove", lastMove);
             model.addAttribute("upgradable", upgradable);
             model.addAttribute("lastUpgrade", lastUpgrade);
+            model.addAttribute("gitSettings", gitSettings.status());
         }
         model.addAttribute("nodeNames", nodeRows.stream().map(r -> r.node().name()).toList());
         model.addAttribute("nodeRows", nodeRows);
@@ -250,6 +254,14 @@ public class PlatformConsoleController {
     public String checkForGitUpdates() {
         upgrades.refreshUpdatesAsync();
         return "redirect:/?m=" + enc("checking for Forgejo updates — refresh in a minute");
+    }
+
+    /** Recreates each team's Forgejo where its settings are out of date (turns LFS on for existing teams). */
+    @PostMapping("/git-settings/apply")
+    public String applyGitSettings() {
+        return "redirect:/?m=" + enc(gitSettings.start(upgrades::running)
+                ? "applying git settings to every team in the background — refresh to see progress"
+                : "git settings are already being applied");
     }
 
     @PostMapping("/teams/{slug}/destroy")

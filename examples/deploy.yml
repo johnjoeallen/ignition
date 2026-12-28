@@ -76,9 +76,11 @@ jobs:
       # checkout@v4's floor) and no curl (the Deploy step below). Add both
       # up front, in `sh`, before any JS action runs.
       - name: Prepare job tools (node for checkout, curl for deploy)
-        run: apk add --no-cache nodejs curl
+        run: apk add --no-cache nodejs curl git git-lfs
 
       - uses: actions/checkout@v4
+        with:
+          lfs: true
 
       - name: Build and push
         run: |
