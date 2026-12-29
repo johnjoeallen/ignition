@@ -5,7 +5,7 @@ description: How to work on this repo - issue, Ignition's branch, fix, then merg
 
 # Ignition workflow
 
-Flow: issue -> check out the branch Ignition created -> fix -> merge (push, PR, merge, close).
+Flow: issue -> check out the branch Ignition created -> fix -> merge (push, PR, merge, close). Work that is being dropped is closed without merging: see **Close without merging**.
 
 ## Which tools to use
 

@@ -202,7 +202,7 @@ public class McpTools {
         return Map.of(
                 "ask_for", List.of(
                         "what team and app am I in?", "list my teams / apps / issues",
-                        "open an issue for …", "work on issue 12", "merge it", "close issue 12",
+                        "open an issue for …", "work on issue 12", "merge it", "close issue 12", "close issue 12 but keep the branch",
                         "is CI still running?", "update the ignition skills", "update the ignition workflows"),
                 "slash_commands", PROMPTS.stream()
                         // the middle part is whatever the person called this server when they added it
