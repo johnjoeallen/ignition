@@ -1358,7 +1358,7 @@ public class ZoneService {
                 "ignition: add .env (runtime config, read at the deployed commit)");
         putFile(slug, name, ".gitignore", scaffold("gitignore"), "ignition: add .gitignore");
         if (!existed) {   // only a new project: the team's own copy is theirs to edit
-            putFile(slug, name, ".claude/skills/ignition-workflow/SKILL.md", scaffold("ignition-workflow-skill.md"),
+            putFile(slug, name, SKILL_PATH, scaffold("ignition-workflow-skill.md"),
                     "ignition: add the ignition-workflow skill for Claude Code");
         }
         if (!existed) {
@@ -1455,6 +1455,7 @@ public class ZoneService {
 
     /** Branch the workflow refresh commits to; one standing PR per repo, reused across re-runs. */
     static final String REFRESH_BRANCH = "ignition/refresh-workflows";
+    private static final String SKILL_PATH = ".claude/skills/ignition-workflow/SKILL.md";
     private static final java.util.List<String> MANAGED_WORKFLOWS = java.util.List.of("deploy.yml", "pr-preview.yml");
 
     /** What a refresh did for one repo. {@code prUrl} is set when a PR is open. */
@@ -1587,6 +1588,18 @@ public class ZoneService {
                     slug, key, repo, res.status(), res.message());
         }
         return res.ok();
+    }
+
+    /** A platform-owned file as this version of Ignition seeds it, by the path it has in a project. */
+    public record ManagedFile(String path, String content) {}
+
+    public static List<ManagedFile> latestSkills() {
+        return List.of(new ManagedFile(SKILL_PATH, scaffold("ignition-workflow-skill.md")));
+    }
+
+    public static List<ManagedFile> latestWorkflows() {
+        return MANAGED_WORKFLOWS.stream()
+                .map(wf -> new ManagedFile(".forgejo/workflows/" + wf, scaffold(wf))).toList();
     }
 
     private static String scaffold(String name) {

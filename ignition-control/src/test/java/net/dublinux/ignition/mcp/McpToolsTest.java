@@ -113,4 +113,13 @@ class McpToolsTest {
         call("user_activity", "{\"email\":\"x@example.com\",\"days\":9000}");
         verify(activity).of("x@example.com", 365);
     }
+
+    @Test
+    void theLatestSkillsAndWorkflowsCanBePulled() {
+        assertThat(json.writeValueAsString(call("latest_skills", "{}")))
+                .contains(".claude/skills/ignition-workflow/SKILL.md").contains("# Ignition workflow");
+        assertThat(json.writeValueAsString(call("latest_workflows", "{}")))
+                .contains(".forgejo/workflows/deploy.yml").contains(".forgejo/workflows/pr-preview.yml");
+        assertThat(json.writeValueAsString(call("help", "{}"))).contains("__update_skills");
+    }
 }

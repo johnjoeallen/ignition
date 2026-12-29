@@ -26,6 +26,13 @@ wider than their memberships, apart from the admin tool below.
 | `list_issues`, `get_issue`, `create_issue`, `comment_issue` | Issues; a new one gets its branch at once |
 | `open_pr`, `get_pr`, `merge_pr` | The issue's pull request into `main`; merging is a squash |
 | `ci_status` | Runs queued or running now |
+| `latest_skills`, `latest_workflows` | The current skill and CI workflow files, to update a project's copy |
+| `help` | What you can ask for |
+
+The server also offers these as prompts, which Claude Code shows as slash commands: `/mcp__ignition__help`,
+`/mcp__ignition__update_skills` and `/mcp__ignition__update_workflows` (the middle part is the name you gave the
+server). An update is written into your checkout for you to commit on an issue's branch;
+Claude asks before replacing a file the project has edited.
 
 `merge_pr` refuses while there are conflicts, a failed or unfinished check, a review still wanted, changes requested,
 or nothing to merge. There are no tools for releases, deletes, members or secret values.

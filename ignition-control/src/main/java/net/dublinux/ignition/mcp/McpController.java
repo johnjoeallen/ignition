@@ -79,12 +79,19 @@ public class McpController {
             case "initialize" -> {
                 String asked = params.path("protocolVersion").asText("");
                 yield result(id, Map.of("protocolVersion", VERSIONS.contains(asked) ? asked : VERSIONS.get(1),
-                        "capabilities", Map.of("tools", Map.of()),
+                        "capabilities", Map.of("tools", Map.of(), "prompts", Map.of()),
                         "serverInfo", Map.of("name", "ignition", "version", "1")));
             }
             case "ping" -> result(id, Map.of());
             case "tools/list" -> result(id, Map.of("tools", McpTools.toolsFor(user).stream().map(McpController::schema).toList()));
             case "tools/call" -> result(id, call(user, params));
+            case "prompts/list" -> result(id, Map.of("prompts", McpTools.PROMPTS.stream()
+                    .map(p -> Map.of("name", p.name(), "description", p.description())).toList()));
+            case "prompts/get" -> McpTools.PROMPTS.stream()
+                    .filter(p -> p.name().equals(params.path("name").asText(""))).findFirst()
+                    .map(p -> result(id, Map.of("description", p.description(), "messages", List.of(
+                            Map.of("role", "user", "content", Map.of("type", "text", "text", p.text()))))))
+                    .orElseGet(() -> error(id, -32602, "no such prompt"));
             default -> error(id, -32601, "method not found");
         };
     }

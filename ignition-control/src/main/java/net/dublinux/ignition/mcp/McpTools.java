@@ -79,9 +79,37 @@ public class McpTools {
                     List.of(new Param("email", "string", "their email address"),
                             new Param("days", "integer", "how far back to look in git, 1-365; default 30")), true));
 
+    private static final List<Tool> PROJECT_TOOLS = List.of(
+            new Tool("help", "What Ignition's commands do and how to ask for them. Use when asked for Ignition help.",
+                    List.of()),
+            new Tool("latest_skills", "The current Ignition skill files, to update a project's copy. Use when asked "
+                    + "to update the Ignition skills.", List.of()),
+            new Tool("latest_workflows", "The current Ignition CI workflow files, to update a project's copy. Use when "
+                    + "asked to update the Ignition workflows.", List.of()));
+
+    /** A slash command in the client: its text is what the model is then asked to do. */
+    record Prompt(String name, String description, String text) {}
+
+    static final List<Prompt> PROMPTS = List.of(
+            new Prompt("help", "What can Ignition do from here?",
+                    "Call the ignition help tool and show me what it returns, as a short list."),
+            new Prompt("update_skills", "Pull the latest Ignition skills into this project",
+                    "Update this project's Ignition skills: call the ignition latest_skills tool and follow its "
+                            + "instructions."),
+            new Prompt("update_workflows", "Pull the latest Ignition CI workflows into this project",
+                    "Update this project's Ignition workflows: call the ignition latest_workflows tool and follow its "
+                            + "instructions."));
+
+    private static final String UPDATE_RULES = """
+            Write each file at its path, from the root of the project's checkout, with exactly this content; check it \
+            with sha256sum. If a file already matches, say so. If the project's copy has local edits (git log shows \
+            changes after it was added), show the differences and ask before replacing them. Change nothing else. \
+            Commit on an issue's branch, never on main, following the project's workflow.""";
+
     /** What this person is offered. */
     static List<Tool> toolsFor(AppUser user) {
-        return TOOLS.stream().filter(t -> !t.adminOnly() || user.isPlatformAdmin()).toList();
+        return java.util.stream.Stream.concat(TOOLS.stream(), PROJECT_TOOLS.stream())
+                .filter(t -> !t.adminOnly() || user.isPlatformAdmin()).toList();
     }
 
     private final ZoneService zoneService;
@@ -135,8 +163,42 @@ public class McpTools {
                 yield Map.of("active", runs);
             }
             case "user_activity" -> userActivity(user, args);
+            case "help" -> help(user);
+            case "latest_skills" -> update(ZoneService.latestSkills(), UPDATE_RULES);
+            case "latest_workflows" -> update(ZoneService.latestWorkflows(), UPDATE_RULES + " The workflows also need "
+                    + "the repo's CI variables and secrets; if a run fails for a missing one, a platform admin should "
+                    + "use Refresh workflows on the Teams page.");
             default -> throw new ToolError("no such tool: " + tool);
         };
+    }
+
+    // --- help and updates ---------------------------------------------------
+
+    private static Object help(AppUser user) {
+        return Map.of(
+                "ask_for", List.of(
+                        "what team and app am I in?", "list my teams / apps / issues",
+                        "open an issue for …", "work on issue 12", "merge it",
+                        "is CI still running?", "update the ignition skills", "update the ignition workflows"),
+                "slash_commands", PROMPTS.stream()
+                        // the middle part is whatever the person called this server when they added it
+                        .map(p -> "/mcp__<server name>__" + p.name() + " — " + p.description()).toList(),
+                "tools", toolsFor(user).stream().map(t -> t.name() + " — " + t.description()).toList(),
+                "not_here", "Releases, deletes, members and secrets are done in the Ignition console.");
+    }
+
+    private static Object update(List<ZoneService.ManagedFile> files, String instructions) {
+        return Map.of("instructions", instructions, "files", files.stream().map(f -> Map.of(
+                "path", f.path(), "content", f.content(), "sha256", sha256(f.content()))).toList());
+    }
+
+    private static String sha256(String text) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // --- platform admin -----------------------------------------------------
