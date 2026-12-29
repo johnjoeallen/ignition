@@ -86,14 +86,26 @@ public class McpController {
             case "tools/list" -> result(id, Map.of("tools", McpTools.toolsFor(user).stream().map(McpController::schema).toList()));
             case "tools/call" -> result(id, call(user, params));
             case "prompts/list" -> result(id, Map.of("prompts", McpTools.PROMPTS.stream()
-                    .map(p -> Map.of("name", p.name(), "description", p.description())).toList()));
+                    .map(McpController::schema).toList()));
             case "prompts/get" -> McpTools.PROMPTS.stream()
                     .filter(p -> p.name().equals(params.path("name").asText(""))).findFirst()
                     .map(p -> result(id, Map.of("description", p.description(), "messages", List.of(
-                            Map.of("role", "user", "content", Map.of("type", "text", "text", p.text()))))))
+                            Map.of("role", "user", "content", Map.of("type", "text", "text", p.textWith(p.argument() == null
+                                    ? "" : params.path("arguments").path(p.argument().name()).asText(""))))))))
                     .orElseGet(() -> error(id, -32602, "no such prompt"));
             default -> error(id, -32601, "method not found");
         };
+    }
+
+    private static Map<String, Object> schema(McpTools.Prompt prompt) {
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("name", prompt.name());
+        out.put("description", prompt.description());
+        if (prompt.argument() != null) {
+            out.put("arguments", List.of(Map.of("name", prompt.argument().name(),
+                    "description", prompt.argument().description(), "required", false)));
+        }
+        return out;
     }
 
     /** A tool that fails answers normally with {@code isError}, so the model sees why. */
