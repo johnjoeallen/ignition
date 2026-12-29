@@ -29,8 +29,12 @@ public class UsersController {
     private final CurrentUser currentUser;
     private final net.dublinux.ignition.auth.PasskeyService passkeys;
 
+    private final net.dublinux.ignition.mcp.McpKeyService mcpKeys;
+
     public UsersController(AppUserRepository users, AccountService accounts, CurrentUser currentUser,
-                           net.dublinux.ignition.auth.PasskeyService passkeys) {
+                           net.dublinux.ignition.auth.PasskeyService passkeys,
+                           net.dublinux.ignition.mcp.McpKeyService mcpKeys) {
+        this.mcpKeys = mcpKeys;
         this.passkeys = passkeys;
         this.users = users;
         this.accounts = accounts;
@@ -45,7 +49,14 @@ public class UsersController {
         model.addAttribute("users", all);
         model.addAttribute("currentUserId", currentUser.get().map(AppUser::id).orElse(null));
         model.addAttribute("passkeyCounts", passkeys.counts());
+        model.addAttribute("mcpKeyCounts", mcpKeys.liveCounts());
         return "users";
+    }
+
+    @PostMapping("/users/{id}/mcp-keys/revoke")
+    public String revokeMcpKeys(@PathVariable UUID id) {
+        mcpKeys.revokeAll(id);
+        return redirect("MCP keys revoked");
     }
 
     @PostMapping("/users/invite")

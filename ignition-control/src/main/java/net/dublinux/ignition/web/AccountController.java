@@ -23,7 +23,14 @@ public class AccountController {
     private final CurrentUser currentUser;
     private final PasskeyService passkeys;
 
-    public AccountController(CurrentUser currentUser, PasskeyService passkeys) {
+    private final net.dublinux.ignition.mcp.McpKeyService mcpKeys;
+    private final net.dublinux.ignition.config.IgnitionProperties props;
+
+    public AccountController(CurrentUser currentUser, PasskeyService passkeys,
+                             net.dublinux.ignition.mcp.McpKeyService mcpKeys,
+                             net.dublinux.ignition.config.IgnitionProperties props) {
+        this.mcpKeys = mcpKeys;
+        this.props = props;
         this.currentUser = currentUser;
         this.passkeys = passkeys;
     }
@@ -34,7 +41,37 @@ public class AccountController {
         model.addAttribute("passkeys", passkeys.list(u.email()));
         model.addAttribute("passwordOff", passkeys.passwordRefused(u));
         model.addAttribute("adminMinimum", PasskeyService.ADMIN_MINIMUM);
+        model.addAttribute("mcpKeys", mcpKeys.list(u.id()));
+        model.addAttribute("mcpUrl", publicUrl() + "/mcp");
         return "account";
+    }
+
+    /** The new key is carried to the next page load only, and shown there once. */
+    @PostMapping("/account/mcp-keys")
+    public String createMcpKey(@RequestParam String name, @RequestParam(defaultValue = "90") int days,
+                               org.springframework.web.servlet.mvc.support.RedirectAttributes flash) {
+        AppUser u = currentUser.get().orElseThrow();
+        try {
+            flash.addFlashAttribute("newMcpKey", mcpKeys.create(u.id(), name, days));
+        } catch (IllegalArgumentException e) {
+            flash.addFlashAttribute("mcpError", e.getMessage());
+        }
+        return "redirect:/account";
+    }
+
+    @PostMapping("/account/mcp-keys/revoke")
+    public String revokeMcpKey(@RequestParam java.util.UUID id) {
+        AppUser u = currentUser.get().orElseThrow();
+        if (mcpKeys.revoke(u.id(), id)) {
+            log.info("MCP key revoked by {}", u.email());
+        }
+        return "redirect:/account";
+    }
+
+    private String publicUrl() {
+        String url = props.getPublicUrl() == null || props.getPublicUrl().isBlank()
+                ? "https://" + props.getBaseDomain() : props.getPublicUrl();
+        return url.replaceAll("/+$", "");
     }
 
     @PostMapping("/account/passkeys/remove")

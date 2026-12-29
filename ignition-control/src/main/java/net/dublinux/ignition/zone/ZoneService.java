@@ -867,7 +867,7 @@ public class ZoneService {
      * name in its API and web UI. A name that already fits is left exactly as
      * it was, so existing branches still match their issue.
      */
-    static String issueBranch(int number, String title) {
+    public static String issueBranch(int number, String title) {
         String name = number + "-" + TeamNameSuggester.slugify(title);
         return name.length() <= MAX_BRANCH_NAME
                 ? name

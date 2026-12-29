@@ -44,6 +44,12 @@
                 </form>
               </td>
               <td class="text-nowrap">
+                <form th:if="${mcpKeyCounts.containsKey(u.id)}" method="post"
+                      th:action="@{'/users/' + ${u.id} + '/mcp-keys/revoke'}" class="d-inline"
+                      onsubmit="return confirm('Revoke every MCP key of this account?');">
+                  <button class="btn btn-sm btn-outline-danger"
+                          th:text="|Revoke MCP keys (${mcpKeyCounts.get(u.id)})|">Revoke MCP keys</button>
+                </form>
                 <form th:if="${u.status.name() == 'PENDING_APPROVAL'}" method="post"
                       th:action="@{'/users/' + ${u.id} + '/approve'}" class="d-inline">
                   <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">

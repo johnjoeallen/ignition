@@ -63,6 +63,22 @@ public class SecurityConfig {
         return p;
     }
 
+    /**
+     * {@code /mcp} is for API keys only, checked by {@code McpController}: no session, no console sign-in, and so
+     * no CSRF to defend against. Everything else falls to the chain below.
+     */
+    @Bean
+    @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain mcpFilterChain(HttpSecurity http) throws Exception {
+        http.securityMatcher("/mcp")
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .csrf(AbstractHttpConfigurer::disable)
+                .requestCache(AbstractHttpConfigurer::disable)
+                .sessionManagement(s -> s.sessionCreationPolicy(
+                        org.springframework.security.config.http.SessionCreationPolicy.STATELESS));
+        return http.build();
+    }
+
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, DeployTokenFilter deployFilter,
                                     ZoneAuthorizationManager zoneAuthz) throws Exception {

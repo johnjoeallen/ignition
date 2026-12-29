@@ -45,6 +45,48 @@
           <button type="button" class="btn btn-accent btn-sm" data-passkey-add>Add a passkey</button>
         </div>
       </div>
+
+      <h2 class="h5 mt-4"><i class="bi bi-key"></i> MCP keys</h2>
+      <p class="text-body-secondary small">A key lets Claude Code work on issues and pull requests as you, in every team
+        you belong to. It can merge a pull request; it cannot release, delete, or manage people or secrets.</p>
+      <div class="alert alert-danger" th:if="${mcpError != null}" th:text="${mcpError}">error</div>
+      <div class="alert alert-success" th:if="${newMcpKey != null}">
+        <div>Your new key. Copy it now — it is not shown again.</div>
+        <code class="d-block text-break" th:text="${newMcpKey}">key</code>
+        <div class="mt-2">Add it to Claude Code:</div>
+        <code class="d-block text-break" th:text="|claude mcp add --scope user --transport http ignition ${mcpUrl} --header &quot;Authorization: Bearer ${newMcpKey}&quot;|">command</code>
+      </div>
+      <div class="table-card mb-3" th:if="${mcpKeys != null and !mcpKeys.isEmpty()}">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>name</th><th>ends in</th><th>expires</th><th>last used</th><th></th></tr></thead>
+          <tbody>
+            <tr th:each="k : ${mcpKeys}">
+              <td th:text="${k.name}">laptop</td>
+              <td><code th:text="${k.hint}">abcd</code></td>
+              <td th:text="${#strings.substring(k.expiresAt.toString(), 0, 10)}">date</td>
+              <td th:text="${k.lastUsedAt == null} ? 'never' : ${#strings.substring(k.lastUsedAt.toString(), 0, 10)}">never</td>
+              <td class="text-end">
+                <form method="post" th:action="@{/account/mcp-keys/revoke}" class="d-inline"
+                      onsubmit="return confirm('Revoke this key? Anything using it stops working.')">
+                  <input type="hidden" name="id" th:value="${k.id}">
+                  <button class="btn btn-sm btn-outline-danger">Revoke</button>
+                </form>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <form method="post" th:action="@{/account/mcp-keys}" class="row g-2 align-items-end">
+        <div class="col-auto">
+          <label class="form-label small mb-1" for="mcpName">name</label>
+          <input class="form-control form-control-sm" id="mcpName" name="name" maxlength="80" required placeholder="e.g. Laptop" autocomplete="off">
+        </div>
+        <div class="col-auto">
+          <label class="form-label small mb-1" for="mcpDays">days</label>
+          <input class="form-control form-control-sm" id="mcpDays" name="days" type="number" min="1" max="365" value="90">
+        </div>
+        <div class="col-auto"><button class="btn btn-accent btn-sm">Create key</button></div>
+      </form>
     </main>
   </div>
 </body>

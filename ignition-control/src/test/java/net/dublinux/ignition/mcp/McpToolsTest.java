@@ -1,0 +1,100 @@
+package net.dublinux.ignition.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+
+import net.dublinux.ignition.auth.AppUser;
+import net.dublinux.ignition.auth.ZoneAccessService;
+import net.dublinux.ignition.auth.ZoneMember;
+import net.dublinux.ignition.forgejo.ForgejoClient;
+import net.dublinux.ignition.move.MoveLock;
+import net.dublinux.ignition.zone.ZoneRepository;
+import net.dublinux.ignition.zone.ZoneService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+class McpToolsTest {
+
+    private final JsonMapper json = JsonMapper.builder().build();
+    private final AppUser alice = new AppUser("alice@example.com", AppUser.Status.ACTIVE, true, true);
+    private final ForgejoClient forgejo = mock(ForgejoClient.class);
+    private final ZoneService zoneService = mock(ZoneService.class);
+    private String checks = "{\"state\":\"\",\"statuses\":[]}";
+    private McpTools tools;
+
+    @BeforeEach
+    void setUp() {
+        var access = mock(ZoneAccessService.class);
+        when(access.zonesFor(alice.id())).thenReturn(List.of(new ZoneAccessService.MyZone("qb", ZoneMember.Role.MEMBER)));
+        when(forgejo.get(anyString(), anyString())).thenAnswer(i -> {
+            String path = i.getArgument(1);
+            String body = path.endsWith("/issues/1") ? "{\"title\":\"Fix it\",\"state\":\"open\"}"
+                    : path.contains("/pulls?") ? "[{\"number\":2,\"head\":{\"ref\":\"1-fix-it\"},\"base\":{\"ref\":\"main\"}}]"
+                    : path.endsWith("/pulls/2") ? "{\"mergeable\":true,\"merge_base\":\"a\",\"head\":{\"sha\":\"b\"}}"
+                    : path.endsWith("/status") ? checks
+                    : path.endsWith("/reviews") ? "[]" : "{}";
+            return new ForgejoClient.Response(200, json.readTree(body));
+        });
+        when(forgejo.postAsUser(anyString(), anyString(), any(), anyString()))
+                .thenReturn(new ForgejoClient.Response(200, json.readTree("{}")));
+        when(forgejo.patchAsUser(anyString(), anyString(), any(), anyString()))
+                .thenReturn(new ForgejoClient.Response(201, json.readTree("{}")));
+        when(zoneService.myPat("qb", alice.email(), alice.id())).thenReturn("pat");
+        tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none());
+    }
+
+    private Object call(String tool, String args) {
+        return tools.call(alice, tool, json.readTree(args));
+    }
+
+    @Test
+    void aPlatformAdminStillOnlyReachesTheirOwnTeams() {
+        assertThatThrownBy(() -> call("list_apps", "{\"team\":\"other\"}")).hasMessageContaining("not a member");
+        verifyNoInteractions(forgejo);
+    }
+
+    @Test
+    void anAppNameCannotWalkTheForgejoApi() {
+        for (String name : List.of("..", "../../admin/users", "a/b", "x?y")) {
+            assertThatThrownBy(() -> call("list_issues", "{\"team\":\"qb\",\"app\":\"" + name + "\"}"))
+                    .hasMessageContaining("has no app");
+        }
+        verifyNoInteractions(forgejo);
+    }
+
+    @Test
+    void mergeSquashesTheCheckedCommitAsTheUser() {
+        call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}");
+
+        verify(forgejo).postAsUser("qb", "/repos/qb/shop/pulls/2/merge",
+                java.util.Map.of("Do", "squash", "head_commit_id", "b", "delete_branch_after_merge", true), "pat");
+    }
+
+    @Test
+    void aFailedCheckStopsTheMerge() {
+        checks = "{\"state\":\"failure\",\"statuses\":[{}]}";
+
+        assertThatThrownBy(() -> call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}"))
+                .hasMessageContaining("checks are failure");
+        verify(forgejo, never()).postAsUser(anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void withoutTheirOwnGitTokenNothingIsWritten() {
+        when(zoneService.myPat("qb", alice.email(), alice.id())).thenReturn(null);
+
+        assertThatThrownBy(() -> call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}"))
+                .hasMessageContaining("no git token");
+        verify(forgejo, never()).postAsUser(anyString(), anyString(), any(), any());
+    }
+}
