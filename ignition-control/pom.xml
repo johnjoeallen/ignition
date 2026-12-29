@@ -1,32 +1,27 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <!-- redkite:pin-summary 1 redkite pin(s) (1 user pinned) -->
   <modelVersion>4.0.0</modelVersion>
-
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
     <version>4.2.1</version>
     <relativePath/>
   </parent>
-
   <groupId>net.dublinux.ignition</groupId>
   <artifactId>ignition-control</artifactId>
-  <version>0.142.0</version>
+  <version>0.142.1</version>
   <name>ignition-control</name>
   <description>Ignition control plane: platform + zone consoles, provisioning, the CI deploy bridge</description>
-
   <properties>
     <java.version>21</java.version>
-    <testcontainers.version>1.21.3</testcontainers.version>
+    <testcontainers.version>1.21.4</testcontainers.version>
     <!-- Overridden at image-build time (-Dgit.commit=<sha>, see Dockerfile /
          .github/workflows/image.yml) so the running binary can say exactly
          what it was built from — shown small in the sidebar. Plain `mvn
          package` locally leaves it at this default; nothing false to show. -->
     <git.commit>unknown</git.commit>
   </properties>
-
   <dependencyManagement>
     <dependencies>
       <dependency>
@@ -36,9 +31,14 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <!-- redkite:user-pin groupId="org.apache.commons" artifactId="commons-compress" version="1.26.0" reason="pinned with redkite:upgrade" — user pinned — uncheck Pin in RedKite to let it manage this dependency again -->
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-compress</artifactId>
+        <version>1.26.0</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
-
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -94,7 +94,6 @@
       <artifactId>spring-boot-configuration-processor</artifactId>
       <optional>true</optional>
     </dependency>
-
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
@@ -121,7 +120,6 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
-
   <build>
     <finalName>ignition-control</finalName>
     <plugins>
@@ -152,4 +150,29 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- Dependency and vulnerability report, run by hand: ./mvnw verify -Predkite
+         Report only (it never fails the build), and no CI job or image build turns it on.
+         Needs Java 25+ and `mvn` on PATH; it queries Maven Central and OSV.dev. -->
+    <profile>
+      <id>redkite</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>net.dublinux.redkite</groupId>
+            <artifactId>red-kite-maven-plugin</artifactId>
+            <version>0.99.208</version>
+            <executions>
+              <execution>
+                <phase>verify</phase>
+                <goals>
+                  <goal>report</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
