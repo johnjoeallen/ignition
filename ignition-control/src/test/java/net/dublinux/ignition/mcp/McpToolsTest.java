@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 
 import net.dublinux.ignition.auth.AppUser;
 import net.dublinux.ignition.auth.ZoneAccessService;
@@ -32,6 +34,7 @@ class McpToolsTest {
     private final UserActivity activity = mock(UserActivity.class);
     private String checks = "{\"state\":\"\",\"statuses\":[]}";
     private McpTools tools;
+    private int ahead;
 
     @BeforeEach
     void setUp() {
@@ -43,13 +46,16 @@ class McpToolsTest {
                     : path.contains("/pulls?") ? "[{\"number\":2,\"head\":{\"ref\":\"1-fix-it\"},\"base\":{\"ref\":\"main\"}}]"
                     : path.endsWith("/pulls/2") ? "{\"mergeable\":true,\"merge_base\":\"a\",\"head\":{\"sha\":\"b\"}}"
                     : path.endsWith("/status") ? checks
-                    : path.endsWith("/reviews") ? "[]" : "{}";
+                    : path.endsWith("/reviews") ? "[]"
+                    : path.contains("/compare/") ? "{\"total_commits\":" + ahead + "}" : "{}";
             return new ForgejoClient.Response(200, json.readTree(body));
         });
         when(forgejo.postAsUser(anyString(), anyString(), any(), anyString()))
                 .thenReturn(new ForgejoClient.Response(200, json.readTree("{}")));
         when(forgejo.patchAsUser(anyString(), anyString(), any(), anyString()))
                 .thenReturn(new ForgejoClient.Response(201, json.readTree("{}")));
+        when(forgejo.deleteAsUser(anyString(), anyString(), anyString()))
+                .thenReturn(new ForgejoClient.Response(204, null));
         when(zoneService.myPat("qb", alice.email(), alice.id())).thenReturn("pat");
         when(zoneService.branchFor("qb", "shop", 1, "Fix it")).thenReturn("1-fix-it");
         tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none(), activity);
@@ -98,6 +104,58 @@ class McpToolsTest {
         assertThatThrownBy(() -> call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}"))
                 .hasMessageContaining("no git token");
         verify(forgejo, never()).postAsUser(anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void closingAnIssueClosesItsPullRequestAndDeletesItsBranch() {
+        call("close", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}");
+
+        var order = inOrder(forgejo);
+        order.verify(forgejo).patchAsUser("qb", "/repos/qb/shop/pulls/2", Map.of("state", "closed"), "pat");
+        order.verify(forgejo).patchAsUser("qb", "/repos/qb/shop/issues/1", Map.of("state", "closed"), "pat");
+        order.verify(forgejo).deleteAsUser("qb", "/repos/qb/shop/branches/1-fix-it", "pat");
+    }
+
+    @Test
+    void closingByBranchFindsItsIssue() {
+        call("close", "{\"team\":\"qb\",\"app\":\"shop\",\"branch\":\"1-fix-it\"}");
+
+        verify(forgejo).patchAsUser("qb", "/repos/qb/shop/issues/1", Map.of("state", "closed"), "pat");
+        verify(forgejo).deleteAsUser("qb", "/repos/qb/shop/branches/1-fix-it", "pat");
+    }
+
+    @Test
+    void unmergedCommitsAreOnlyDiscardedWhenAgreed() {
+        ahead = 2;
+
+        assertThatThrownBy(() -> call("close", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}"))
+                .hasMessageContaining("2 commit(s)");
+        verify(forgejo, never()).patchAsUser(anyString(), anyString(), any(), anyString());
+        verify(forgejo, never()).deleteAsUser(anyString(), anyString(), anyString());
+
+        call("close", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1,\"discard_unmerged\":true}");
+        verify(forgejo).deleteAsUser("qb", "/repos/qb/shop/branches/1-fix-it", "pat");
+    }
+
+    @Test
+    void theBranchCanBeKept() {
+        ahead = 2;
+
+        call("close", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1,\"keep_branch\":true}");
+
+        verify(forgejo).patchAsUser("qb", "/repos/qb/shop/pulls/2", Map.of("state", "closed"), "pat");
+        verify(forgejo).patchAsUser("qb", "/repos/qb/shop/issues/1", Map.of("state", "closed"), "pat");
+        verify(forgejo, never()).deleteAsUser(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void mainAndOddBranchNamesAreNeverDeleted() {
+        for (String name : List.of("main", "../x", "a?b", "a/../b")) {
+            assertThatThrownBy(() -> call("close",
+                    "{\"team\":\"qb\",\"app\":\"shop\",\"branch\":\"" + name + "\"}"))
+                    .isInstanceOf(McpTools.ToolError.class);
+        }
+        verify(forgejo, never()).deleteAsUser(anyString(), anyString(), anyString());
     }
 
     @Test

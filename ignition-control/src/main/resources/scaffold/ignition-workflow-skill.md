@@ -1,6 +1,6 @@
 ---
 name: ignition-workflow
-description: How to work on this repo - issue, Ignition's branch, fix, then merge (push, PR, squash merge, close; uses the ignition MCP server, else tea, else push only). Use before changing any file, and when asked to merge, ship, push or raise a PR.
+description: How to work on this repo - issue, Ignition's branch, fix, then merge (push, PR, squash merge, close; uses the ignition MCP server, else tea, else push only). Use before changing any file, and when asked to merge, ship, push, raise a PR, or close an issue, PR or branch.
 ---
 
 # Ignition workflow
@@ -78,6 +78,15 @@ Report in one or two lines: PR number, merged, issue closed.
 **Stop and ask** if there is a failing build or test, a failing check, a requested review not yet given, or a refused push or merge. Say what blocked it and what you suggest. Do not force-push or bypass a protection.
 
 If the user asks only to push, or only to raise a PR, do just that.
+
+## Close without merging
+
+For "close issue 12", "close that PR", "delete the branch" or "abandon this". The PR and the issue are closed, and the branch is deleted unless the user wants it kept ("close it but keep the branch").
+
+1. Run `git status`. If there are uncommitted or untracked changes, show them and ask what to do with them: commit them, keep them, or discard them. Never stash, discard, reset or commit them without a yes.
+2. With MCP, call `close` with the issue or PR number, or the branch name, and `keep_branch` to keep the branch. With `tea`, use `tea pr close <pr>`, `tea issues close <issue>`, then `git push origin --delete <branch>` (skip that to keep it). With neither, ask the user to close it in the Ignition console.
+3. If the branch is being deleted and has commits that are not on `main`, say how many and ask before deleting them (with MCP, `discard_unmerged`).
+4. Tidy up the checkout: if you are on the closed branch, `git switch main` and `git pull --ff-only`, then delete the local branch unless it is being kept. Ask first if it has commits that were never pushed. A branch that exists only locally is closed with git alone.
 
 ## Local-only route
 

@@ -118,8 +118,7 @@ public class McpController {
         tool.params().forEach(p -> properties.put(p.name(), Map.of("type", p.type(), "description", p.description())));
         return Map.of("name", tool.name(), "description", tool.description(), "inputSchema", Map.of(
                 "type", "object", "properties", properties,
-                "required", tool.params().stream().map(McpTools.Param::name)
-                        .filter(n -> !(tool.name().equals("create_issue") && n.equals("body")) && !n.equals("days")).toList()));
+                "required", tool.params().stream().filter(p -> !p.optional()).map(McpTools.Param::name).toList()));
     }
 
     private boolean sameOrigin(String origin) {
