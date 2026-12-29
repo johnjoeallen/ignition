@@ -14,6 +14,8 @@ request, merge — without `tea` or console clicks. Code still travels by `git`.
 
 2. That is all. The first clone from each team still asks for your git username and token from the console.
 
+In a project with the workflow skill, Claude suggests this when the server is missing and `tea` is not set up.
+
 ## What a key can do
 
 One key covers every team you are a member of, and acts as you with your own git token. A platform admin's key is no

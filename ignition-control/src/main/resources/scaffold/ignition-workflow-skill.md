@@ -13,7 +13,21 @@ Use the first of these that works. `git` moves the code in all three.
 
 1. **The `ignition` MCP server**, if its tools are available. See **With MCP**.
 2. **`tea`**, if `tea whoami` succeeds. The commands below are for it.
-3. **Neither:** see **Without MCP or `tea`**. Do not ask the user to install anything.
+3. **Neither:** offer to have the MCP server added (**Adding the MCP server**). If the user says no or not now, see **Without MCP or `tea`**.
+
+Never suggest installing or setting up `gh` or `tea`; the MCP server is what to add.
+
+## Adding the MCP server
+
+Only when its tools are missing under every name and `tea` does not work. Ask once per session, then drop it. If the server is configured but failing to connect, say that instead of adding it again (`claude mcp list` shows which).
+
+Tell the user:
+
+1. Sign in to the Ignition console and open **Account** (usually `https://<domain>/account`, where the origin remote's host is `git.<team>.<domain>`), then create an MCP key.
+2. Run the `claude mcp add ...` command that page shows **in their own terminal**, not in this chat, so the key never appears here.
+3. Start a new Claude Code session.
+
+Do not run that command for them, and never ask them to paste the key.
 
 ## With MCP
 
