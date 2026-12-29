@@ -30,16 +30,18 @@ wider than their memberships, apart from the admin tool below.
 | `close` | Closes an issue, pull request or branch without merging: the PR and issue are closed and the branch deleted, or kept if you say so |
 | `ci_status` | Runs queued or running now |
 | `latest_skills`, `latest_workflows` | The current skill and CI workflow files, to update a project's copy |
+| `release_status`, `release` | What is unreleased, and a `major`, `minor` or `fix` release after your yes. Any team member can, as in the console |
 | `help` | What you can ask for |
 
-The server also offers these as prompts, which Claude Code shows as slash commands: `/mcp__ignition__help`, `/mcp__ignition__issues`, `/mcp__ignition__close`,
+The server also offers these as prompts, which Claude Code shows as slash commands: `/mcp__ignition__help`, `/mcp__ignition__issues`, `/mcp__ignition__release`, `/mcp__ignition__close`,
 `/mcp__ignition__update_skills` and `/mcp__ignition__update_workflows` (the middle part is the name you gave the
 server). An update is written into your checkout for you to commit on an issue's branch;
 Claude asks before replacing a file the project has edited.
 
 `merge_pr` refuses while there are conflicts, a failed or unfinished check, a review still wanted, changes requested,
 or nothing to merge. `close` refuses to delete a branch with commits that are not on `main` until you agree to lose them, and Claude asks
-about uncommitted changes in your checkout first. There are no tools for releases, members or secret values, and
+about uncommitted changes in your checkout first. `release` tags only the `main` commit you were shown, and refuses if `main` has moved or nothing is unreleased.
+There are no tools for members or secret values, and
 nothing else is deleted.
 
 ## Platform admins

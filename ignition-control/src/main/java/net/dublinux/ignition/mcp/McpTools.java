@@ -13,6 +13,7 @@ import net.dublinux.ignition.auth.ZoneAccessService;
 import net.dublinux.ignition.auth.ZoneMember;
 import net.dublinux.ignition.forgejo.ForgejoClient;
 import net.dublinux.ignition.move.MoveLock;
+import net.dublinux.ignition.release.ReleaseService;
 import net.dublinux.ignition.zone.Zone;
 import net.dublinux.ignition.zone.ZoneRepository;
 import net.dublinux.ignition.zone.ZoneService;
@@ -24,8 +25,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * What an MCP client may do, always as one person: every call that names a team checks they are a member of it
  * (a platform admin included; the admin-only tool below is the one exception), and every app name is checked against that team's repos. Writes are made with the
- * person's own git token. There is deliberately nothing here that releases or manages people or secrets, and the only thing it deletes is
- * the branch of work being closed.
+ * person's own git token. There is deliberately nothing here that manages people or secrets, and the only thing it deletes is
+ * the branch of work being closed. A release tags only the commit the caller was shown.
  */
 @Component
 public class McpTools {
@@ -82,6 +83,13 @@ public class McpTools {
                     + "merging it.", List.of(TEAM, APP, NUMBER)),
             new Tool("merge_pr", "Squash merge an issue's pull request and close the issue. Only after the user "
                     + "has agreed to ship. Refused while anything blocks it.", List.of(TEAM, APP, NUMBER)),
+            new Tool("release_status", "An app's last release, what is on main since, the version each bump would "
+                    + "give, and the main commit a release would tag. Releases nothing.", List.of(TEAM, APP)),
+            new Tool("release", "Release an app: tags the next version on main, so CI builds it and puts it live. "
+                    + "Only when the user asks to release, after release_status, and after they have said yes to the "
+                    + "version. Merging never includes this.",
+                    List.of(TEAM, APP, new Param("bump", "string", "major, minor or fix, as the user chose"),
+                            new Param("commit", "string", "the commit from release_status"))),
             new Tool("close", "Close work without merging it: closes the open pull request, closes the issue and deletes "
                     + "the branch, or keeps the branch with keep_branch. Name it by number (issue or pull request) or by branch. Only when the user asks. "
                     + "First run 'git status' in the checkout and ask about uncommitted changes. Refused if the branch "
@@ -126,6 +134,12 @@ public class McpTools {
                             + "issues, grouped by app (\"all\" means every app from list_apps). Otherwise list only "
                             + "the current app's, found with current_app; if this isn't an app's checkout, ask me which.",
                     new Param("apps", "string", "app names, or all; leave empty for the current app", true)),
+            new Prompt("release", "Release this app, after showing you the version",
+                    "Release with the ignition tools: the app I name, or else the current one (current_app). Call "
+                            + "release_status, show me the last version, what is unreleased, the suggested bump and "
+                            + "the version it would give, and ask before calling release. Never release without my "
+                            + "yes to that version.",
+                    new Param("bump", "string", "major, minor or fix; leave empty to be asked", true)),
             new Prompt("close", "Close an issue, pull request or branch without merging it",
                     "Close work with the ignition close tool: the issue, pull request or branch I name, or else the one "
                             + "for the current branch, after confirming that with me. If I ask to keep the branch, "
@@ -193,6 +207,11 @@ public class McpTools {
                 yield describe(pr(team, app, issue(team, app, number(args))));
             }
             case "merge_pr" -> merge(user, args);
+            case "release_status" -> {
+                String team = member(user, args);
+                yield releaseStatus(team, app(team, args));
+            }
+            case "release" -> release(user, args);
             case "close" -> close(user, args);
             case "ci_status" -> {
                 String team = member(user, args);
@@ -219,13 +238,13 @@ public class McpTools {
                 "ask_for", List.of(
                         "what team and app am I in?", "list my teams / apps",
                         "show open issues (this app)", "show open issues for shop and blog, or for all apps",
-                        "open an issue for …", "work on issue 12", "merge it", "close issue 12", "close issue 12 but keep the branch",
+                        "open an issue for …", "work on issue 12", "merge it", "release it", "close issue 12", "close issue 12 but keep the branch",
                         "is CI still running?", "update the ignition skills", "update the ignition workflows"),
                 "slash_commands", PROMPTS.stream()
                         // the middle part is whatever the person called this server when they added it
                         .map(p -> "/mcp__<server name>__" + p.name() + " — " + p.description()).toList(),
                 "tools", toolsFor(user).stream().map(t -> t.name() + " — " + t.description()).toList(),
-                "not_here", "Releases, members, secrets and other deletes are done in the Ignition console.");
+                "not_here", "Members, secrets and other deletes are done in the Ignition console.");
     }
 
     private static Object update(List<ZoneService.ManagedFile> files, String instructions) {
@@ -296,6 +315,54 @@ public class McpTools {
         res.forEach(r -> apps.add(Map.of("app", r.path("name").asText(""),
                 "clone_url", r.path("clone_url").asText(""), "description", r.path("description").asText(""))));
         return Map.of("team", team, "apps", apps);
+    }
+
+    // --- releases -----------------------------------------------------------
+
+    private String mainCommit(String team, String app) {
+        return ok(forgejo.get(team, "/repos/%s/%s/branches/main".formatted(team, app)), "reading main")
+                .path("commit").path("id").asText("");
+    }
+
+    private Object releaseStatus(String team, String app) {
+        // read before what's pending: if main moves in between, release refuses this commit
+        String commit = mainCommit(team, app);
+        var pending = zoneService.pendingRelease(team, app);
+        int[] latest = ReleaseService.latestSemver(
+                ok(forgejo.get(team, "/repos/%s/%s/tags?limit=50".formatted(team, app)), "reading tags"));
+        var out = new LinkedHashMap<String, Object>();
+        out.put("last_release", pending.everReleased() ? pending.lastTag() : "never released");
+        out.put("unreleased_commits", pending.commitCount());
+        out.put("unreleased_pull_requests", pending.prs().stream()
+                .map(p -> Map.of("number", p.number(), "title", p.title())).toList());
+        out.put("suggested_bump", "patch".equals(pending.suggestedBump()) ? "fix" : pending.suggestedBump());
+        out.put("versions", Map.of("major", ReleaseService.nextTag(latest, "major"),
+                "minor", ReleaseService.nextTag(latest, "minor"), "fix", ReleaseService.nextTag(latest, "patch")));
+        out.put("commit", commit);
+        return out;
+    }
+
+    private Object release(AppUser user, JsonNode args) {
+        String team = member(user, args);
+        String app = app(team, args);
+        String bump = text(args, "bump");
+        if (!List.of("major", "minor", "fix").contains(bump)) {
+            throw new ToolError("bump must be major, minor or fix");
+        }
+        String commit = text(args, "commit");
+        return writing(user, team, app, "release", () -> {
+            if (!mainCommit(team, app).equals(commit)) {
+                throw new ToolError("main has moved since release_status — call it again and ask the user again");
+            }
+            if (!zoneService.pendingRelease(team, app).hasWork()) {
+                throw new ToolError("there is nothing on main that hasn't been released");
+            }
+            var r = zoneService.releaseAs(team, app, "fix".equals(bump) ? "patch" : bump, commit, token(user, team));
+            if (!r.ok()) {
+                throw new ToolError("the release was refused (" + r.status() + "): " + r.message());
+            }
+            return Map.of("released", r.tag(), "commit", commit, "note", "CI is building it");
+        });
     }
 
     // --- issues -------------------------------------------------------------

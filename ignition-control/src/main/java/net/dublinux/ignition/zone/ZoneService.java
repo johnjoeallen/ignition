@@ -1618,6 +1618,12 @@ public class ZoneService {
         return releases.cut(slug, owner, repo, kind);
     }
 
+    /** A release of one commit, made as the person whose git token this is. */
+    public ReleaseService.Result releaseAs(String slug, String repo, String kind, String commit, String token) {
+        moveLock.requireNotMoving(slug, repo);
+        return releases.cut(slug, slug, repo, kind, commit, token);
+    }
+
     /** What's merged to {@code main} that the latest release doesn't cover — for the app page. */
     public ReleaseService.Pending pendingRelease(String slug, String repo) {
         return releases.pending(slug, slug, repo);

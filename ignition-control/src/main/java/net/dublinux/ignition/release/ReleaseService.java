@@ -97,7 +97,22 @@ public class ReleaseService {
         return null;
     }
 
+    /** The version a {@code major}/{@code minor}/{@code patch} release after these would be tagged. */
+    public static String nextTag(int[] latest, String kind) {
+        return isZero(latest)
+                ? ("major".equals(kind) ? "v1.0.0" : "v0.1.0")
+                : bump(latest, kind);
+    }
+
     public Result cut(String slug, String owner, String repo, String kind) {
+        return cut(slug, owner, repo, kind, "main", null);
+    }
+
+    /**
+     * @param target what to tag: a branch or a commit
+     * @param token  the person's own git token, or null to release as the platform
+     */
+    public Result cut(String slug, String owner, String repo, String kind, String target, String token) {
         if (!REPO.matcher(owner).matches() || !REPO.matcher(repo).matches()) {
             throw new IllegalArgumentException("bad owner/repo");
         }
@@ -106,15 +121,15 @@ public class ReleaseService {
         String base = isZero(cur) ? "" : "v%d.%d.%d".formatted(cur[0], cur[1], cur[2]);
         String resolved = auto ? classifyBump(commitsSince(slug, owner, repo, base)) : kind;
 
-        String tag = isZero(cur)
-                ? ("major".equals(resolved) ? "v1.0.0" : "v0.1.0")
-                : bump(cur, resolved);
+        String tag = nextTag(cur, resolved);
         String label = auto ? resolved + ", from commits" : resolved + ", manual";
 
-        ForgejoClient.Response res = forgejo.post(slug,
-                "/repos/%s/%s/releases".formatted(owner, repo),
-                Map.of("tag_name", tag, "target_commitish", "main", "name", tag,
-                        "body", "Released from the zone console (" + label + ")."));
+        String path = "/repos/%s/%s/releases".formatted(owner, repo);
+        Map<String, Object> release = Map.of("tag_name", tag, "target_commitish", target, "name", tag,
+                "body", "Released from " + (token == null ? "the zone console" : "Claude Code") + " (" + label + ").");
+        ForgejoClient.Response res = token == null
+                ? forgejo.post(slug, path, release)
+                : forgejo.postAsUser(slug, path, release, token);
         return new Result(res.status(), res.message(), tag, resolved);
     }
 

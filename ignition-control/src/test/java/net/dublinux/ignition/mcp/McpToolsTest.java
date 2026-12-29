@@ -19,6 +19,7 @@ import net.dublinux.ignition.auth.ZoneAccessService;
 import net.dublinux.ignition.auth.ZoneMember;
 import net.dublinux.ignition.forgejo.ForgejoClient;
 import net.dublinux.ignition.move.MoveLock;
+import net.dublinux.ignition.release.ReleaseService;
 import net.dublinux.ignition.zone.ZoneRepository;
 import net.dublinux.ignition.zone.ZoneService;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ class McpToolsTest {
     private String checks = "{\"state\":\"\",\"statuses\":[]}";
     private McpTools tools;
     private int ahead;
+    private String mainCommit = "moved";
 
     @BeforeEach
     void setUp() {
@@ -45,6 +47,7 @@ class McpToolsTest {
             String body = path.endsWith("/issues/1") ? "{\"title\":\"Fix it\",\"state\":\"open\"}"
                     : path.contains("/pulls?") ? "[{\"number\":2,\"head\":{\"ref\":\"1-fix-it\"},\"base\":{\"ref\":\"main\"}}]"
                     : path.endsWith("/pulls/2") ? "{\"mergeable\":true,\"merge_base\":\"a\",\"head\":{\"sha\":\"b\"}}"
+                    : path.endsWith("/branches/main") ? "{\"commit\":{\"id\":\"" + mainCommit + "\"}}"
                     : path.endsWith("/status") ? checks
                     : path.endsWith("/reviews") ? "[]"
                     : path.contains("/compare/") ? "{\"total_commits\":" + ahead + "}" : "{}";
@@ -63,6 +66,24 @@ class McpToolsTest {
 
     private Object call(String tool, String args) {
         return tools.call(alice, tool, json.readTree(args));
+    }
+
+    @Test
+    void releaseTagsOnlyTheCommitThatWasShownAndOnlyNewWork() {
+        when(zoneService.pendingRelease("qb", "shop")).thenReturn(
+                new ReleaseService.Pending(true, "v0.3.1", null, 2, List.of(), "patch"));
+        when(zoneService.releaseAs("qb", "shop", "patch", "abc", "pat"))
+                .thenReturn(new ReleaseService.Result(201, "", "v0.3.2", "patch"));
+        String args = "{\"team\":\"qb\",\"app\":\"shop\",\"bump\":\"fix\",\"commit\":\"abc\"}";
+        assertThatThrownBy(() -> call("release", args)).hasMessageContaining("main has moved");
+
+        mainCommit = "abc";
+        assertThat(json.writeValueAsString(call("release", args))).contains("v0.3.2");
+
+        when(zoneService.pendingRelease("qb", "shop")).thenReturn(
+                new ReleaseService.Pending(true, "v0.3.2", null, 0, List.of(), "patch"));
+        assertThatThrownBy(() -> call("release", args)).hasMessageContaining("nothing");
+        verify(zoneService).releaseAs("qb", "shop", "patch", "abc", "pat");
     }
 
     @Test

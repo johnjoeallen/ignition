@@ -1,6 +1,6 @@
 ---
 name: ignition-workflow
-description: How to work on this repo - issue, Ignition's branch, fix, then merge (push, PR, squash merge, close; uses the ignition MCP server, else tea, else push only). Use before changing any file, and when asked to merge, ship, push, raise a PR, or close an issue, PR or branch.
+description: How to work on this repo - issue, Ignition's branch, fix, then merge (push, PR, squash merge, close; uses the ignition MCP server, else tea, else push only). Use before changing any file, and when asked to merge, ship, push, raise a PR, or close an issue, PR or branch, or release.
 ---
 
 # Ignition workflow
@@ -102,6 +102,13 @@ For "close issue 12", "close that PR", "delete the branch" or "abandon this". Th
 2. With MCP, call `close` with the issue or PR number, or the branch name, and `keep_branch` to keep the branch. With `tea`, use `tea pr close <pr>`, `tea issues close <issue>`, then `git push origin --delete <branch>` (skip that to keep it). With neither, ask the user to close it in the Ignition console.
 3. If the branch is being deleted and has commits that are not on `main`, say how many and ask before deleting them (with MCP, `discard_unmerged`).
 4. Tidy up the checkout: if you are on the closed branch, `git switch main` and `git pull --ff-only`, then delete the local branch unless it is being kept. Ask first if it has commits that were never pushed. A branch that exists only locally is closed with git alone.
+
+## Release
+
+Only when the user asks to release. A yes to "merge it" or "ship it" never includes a release.
+
+- With MCP: call `release_status`, show the last version, what is unreleased, the suggested bump and the version it would give, and ask. On their yes, call `release` with their bump and that `commit`. If it says `main` has moved, start again and ask again.
+- Without MCP: ask them to use the **Release** buttons on the app's page in the Ignition console. Do not create tags yourself.
 
 ## Local-only route
 
