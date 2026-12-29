@@ -81,7 +81,8 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, DeployTokenFilter deployFilter,
-                                    ZoneAuthorizationManager zoneAuthz) throws Exception {
+                                    ZoneAuthorizationManager zoneAuthz,
+                                    net.dublinux.ignition.auth.LoginAudit audit) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health/**", "/error",
@@ -120,10 +121,14 @@ public class SecurityConfig {
                         .usernameParameter("email")
                         .passwordParameter("password")
                         .successHandler((req, res, authentication) -> {
+                            audit.success("password", authentication.getName(), req);
                             PasskeyPrompt.arm(req); // a password sign-in: offer a passkey if there is none
                             res.sendRedirect(req.getContextPath() + "/");
                         })
-                        .failureUrl("/login?error"))
+                        .failureHandler((req, res, failure) -> {
+                            audit.failure("password", req.getParameter("email"), failure.getMessage(), req);
+                            res.sendRedirect(req.getContextPath() + "/login?error");
+                        }))
                 .webAuthn(w -> w
                         .disableDefaultRegistrationPage(true)
                         .withObjectPostProcessor(new ObjectPostProcessor<WebAuthnAuthenticationFilter>() {
@@ -132,11 +137,13 @@ public class SecurityConfig {
                                 // The page signs in with fetch, so answer in JSON rather than redirect.
                                 filter.setAuthenticationSuccessHandler((req, res, authentication) -> {
                                     log.info("passkey sign-in {}", authentication.getName());
+                                    audit.success("passkey", authentication.getName(), req);
                                     json(res, 200, "{\"authenticated\":true,\"redirectUrl\":\""
                                             + req.getContextPath() + "/\"}");
                                 });
                                 filter.setAuthenticationFailureHandler((req, res, failure) -> {
                                     log.warn("passkey sign-in refused: {}", failure.getMessage());
+                                    audit.failure("passkey", null, failure.getMessage(), req);
                                     json(res, 401, "{\"authenticated\":false}");
                                 });
                                 return filter;

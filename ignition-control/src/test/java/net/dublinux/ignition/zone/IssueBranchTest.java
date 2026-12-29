@@ -59,4 +59,23 @@ class IssueBranchTest {
         verify(forgejo).post(anyString(), anyString(), any());
         verify(forgejo, never()).get(eq("qb"), eq("/repos/qb/quiet/issues?type=issues&state=open&limit=50"));
     }
+
+    @Test
+    void aRetitledIssueKeepsItsBranch() {
+        var json = JsonMapper.builder().build();
+        var forgejo = mock(ForgejoClient.class);
+        when(forgejo.get(anyString(), anyString())).thenAnswer(i -> {
+            String path = i.getArgument(1);
+            String body = path.contains("/issues?")
+                    ? "[{\"number\":1,\"title\":\"New title\"}]"
+                    : "[{\"name\":\"main\"},{\"name\":\"11-other\"},{\"name\":\"1-old-title\"}]";
+            return new ForgejoClient.Response(200, json.readTree(body));
+        });
+        var service = new ZoneService(null, null, null, null, forgejo, null, null, null, null, null,
+                new IgnitionProperties(), null);
+
+        assertThat(service.issues("qb", "web")).extracting(ZoneService.IssueView::branchName)
+                .containsExactly("1-old-title");
+        verify(forgejo, never()).post(anyString(), anyString(), any());
+    }
 }

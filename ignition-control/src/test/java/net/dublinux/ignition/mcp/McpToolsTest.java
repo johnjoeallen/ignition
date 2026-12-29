@@ -29,6 +29,7 @@ class McpToolsTest {
     private final AppUser alice = new AppUser("alice@example.com", AppUser.Status.ACTIVE, true, true);
     private final ForgejoClient forgejo = mock(ForgejoClient.class);
     private final ZoneService zoneService = mock(ZoneService.class);
+    private final UserActivity activity = mock(UserActivity.class);
     private String checks = "{\"state\":\"\",\"statuses\":[]}";
     private McpTools tools;
 
@@ -50,7 +51,8 @@ class McpToolsTest {
         when(forgejo.patchAsUser(anyString(), anyString(), any(), anyString()))
                 .thenReturn(new ForgejoClient.Response(201, json.readTree("{}")));
         when(zoneService.myPat("qb", alice.email(), alice.id())).thenReturn("pat");
-        tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none());
+        when(zoneService.branchFor("qb", "shop", 1, "Fix it")).thenReturn("1-fix-it");
+        tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none(), activity);
     }
 
     private Object call(String tool, String args) {
@@ -96,5 +98,19 @@ class McpToolsTest {
         assertThatThrownBy(() -> call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}"))
                 .hasMessageContaining("no git token");
         verify(forgejo, never()).postAsUser(anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void userActivityIsForPlatformAdminsOnly() {
+        // alice is a platform admin, bob is not
+        var bob = new AppUser("bob@example.com", AppUser.Status.ACTIVE, false, true);
+        assertThatThrownBy(() -> tools.call(bob, "user_activity", json.readTree("{\"email\":\"x@example.com\"}")))
+                .hasMessageContaining("only a platform admin");
+        verifyNoInteractions(activity);
+        assertThat(McpTools.toolsFor(bob)).extracting(McpTools.Tool::name).doesNotContain("user_activity");
+        assertThat(McpTools.toolsFor(alice)).extracting(McpTools.Tool::name).contains("user_activity");
+
+        call("user_activity", "{\"email\":\"x@example.com\",\"days\":9000}");
+        verify(activity).of("x@example.com", 365);
     }
 }

@@ -475,7 +475,7 @@ public class ZoneConsoleController {
      * One row per issue — its branch (always derivable, never stored), and
      * whichever open PR has that branch as its head, if one's been opened yet.
      */
-    public record IssueRow(int number, String title, String htmlUrl, String branchName,
+    public record IssueRow(int number, String title, String body, String htmlUrl, String branchName,
                            Integer prNumber, String prHtmlUrl, boolean prMergeable) {}
 
     /** Polling payload for the repo page: PR number -> whether its Merge button should be enabled. */
@@ -496,7 +496,7 @@ public class ZoneConsoleController {
         List<IssueRow> issueRows = zones.issues(slug, repo).stream()
                 .map(i -> {
                     var pr = pullByBranch.get(i.branchName());
-                    return new IssueRow(i.number(), i.title(), i.htmlUrl(), i.branchName(),
+                    return new IssueRow(i.number(), i.title(), i.body(), i.htmlUrl(), i.branchName(),
                             pr == null ? null : pr.number(), pr == null ? null : pr.htmlUrl(),
                             pr != null && pr.mergeable());
                 })
@@ -788,6 +788,18 @@ public class ZoneConsoleController {
                 : r.branchName() != null ? "issue #" + r.number() + " opened, branch " + r.branchName() + " created"
                 : "issue #" + r.number() + " opened, but " + r.message();
         return redirectRepo(slug, repo, msg);
+    }
+
+    @PostMapping("/teams/{slug}/repos/{repo}/issues/{number}")
+    public String editIssue(@PathVariable String slug, @PathVariable String repo, @PathVariable int number,
+                            @RequestParam String title, @RequestParam(required = false) String body) {
+        try {
+            var res = zones.editIssue(slug, repo, callerEmail(), callerId(), number, title, body);
+            return redirectRepo(slug, repo, res.ok() ? "issue #" + number + " saved"
+                    : "Forgejo said (%d): %s".formatted(res.status(), res.message()));
+        } catch (IllegalArgumentException e) {
+            return redirectRepo(slug, repo, e.getMessage());
+        }
     }
 
     /** Opens a PR for this issue's branch into main — Closes #n in the body closes the issue on merge. */

@@ -23,7 +23,11 @@ public class SignupController {
     private final IgnitionUserDetailsService details;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    public SignupController(AccountService accounts, IgnitionUserDetailsService details) {
+    private final net.dublinux.ignition.auth.LoginAudit audit;
+
+    public SignupController(AccountService accounts, IgnitionUserDetailsService details,
+                            net.dublinux.ignition.auth.LoginAudit audit) {
+        this.audit = audit;
         this.details = details;
         this.accounts = accounts;
     }
@@ -88,6 +92,7 @@ public class SignupController {
         try {
             email = accounts.signInWithLink(token);
         } catch (IllegalArgumentException | IllegalStateException e) {
+            audit.failure("email link", null, e.getMessage(), req);
             return "redirect:/login?badlink";
         }
         UserDetails u = details.loadUserByUsername(email);
@@ -97,6 +102,7 @@ public class SignupController {
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(u.getUsername(), null, u.getAuthorities()));
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, req, res);
+        audit.success("email link", u.getUsername(), req);
         return "redirect:/account?recovered";
     }
 

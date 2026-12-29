@@ -86,7 +86,7 @@ class RepoPageRenderTest {
         ctx.setVariable("pending", new ReleaseService.Pending(true, "v1.1.0", Instant.parse("2020-01-01T00:00:00Z"),
                 2, List.of(new ReleaseService.PendingPr(3, "Get US Mastercard cards")), "minor"));
         ctx.setVariable("unreleasedIssues", List.of(
-                new ZoneService.IssueView(3, "Get US Mastercard cards",
+                new ZoneService.IssueView(3, "Get US Mastercard cards", "",
                         "https://git.acme.example/acme/cards/issues/3", "3-get-us-mastercard-cards")));
 
         String html = engine().process("repo", ctx);
@@ -287,5 +287,18 @@ class RepoPageRenderTest {
         assertThat(html).containsPattern("data-ci-target=\"pr:3\"[^>]*></td>");
         // the shell loads the script that fills them
         assertThat(java.nio.file.Files.exists(java.nio.file.Path.of("src/main/resources/static/js/ci-actions.js"))).isTrue();
+    }
+
+    @Test
+    void anIssueTitleOpensAnEditPanel() {
+        var ctx = baseContext();
+        ctx.setVariable("pending", new ReleaseService.Pending(true, "v1.1.0", Instant.now(), 0, List.of(), "patch"));
+        ctx.setVariable("issueRows", List.of(new ZoneConsoleController.IssueRow(4, "Fix totals", "They are <wrong>",
+                "https://git.acme.example/acme/cards/issues/4", "4-fix-totals", null, null, false)));
+
+        String html = engine().process("repo", ctx);
+
+        assertThat(html).contains("data-bs-target=\"#editIssue4\"").contains("id=\"editIssue4\"");
+        assertThat(html).contains("value=\"Fix totals\"").contains("They are &lt;wrong&gt;</textarea>");
     }
 }

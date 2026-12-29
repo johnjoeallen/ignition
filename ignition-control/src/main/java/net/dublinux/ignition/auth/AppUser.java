@@ -61,6 +61,7 @@ public class AppUser {
     public boolean isPlatformAdmin() { return platformAdmin; }
     public boolean isPreapproved() { return preapproved; }
     public Instant activatedAt() { return activatedAt; }
+    public Instant createdAt() { return createdAt; }
 
     public void setStatus(Status status) { this.status = status; }
     public void setPlatformAdmin(boolean platformAdmin) { this.platformAdmin = platformAdmin; }

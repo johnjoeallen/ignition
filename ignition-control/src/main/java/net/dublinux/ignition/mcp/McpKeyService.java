@@ -76,6 +76,11 @@ public class McpKeyService {
         return user;
     }
 
+    /** Whose key this is, usable or not — for the record of a refused one. */
+    public Optional<String> ownerOf(String key) {
+        return keys.findByKeyHash(hash(key)).flatMap(k -> users.findById(k.getUserId())).map(AppUser::email);
+    }
+
     /** A person's keys that have not been revoked, newest first. */
     public List<McpKey> list(UUID userId) {
         return keys.findByUserId(userId).stream().filter(k -> k.getRevokedAt() == null)

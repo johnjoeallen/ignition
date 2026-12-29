@@ -17,7 +17,7 @@ request, merge — without `tea` or console clicks. Code still travels by `git`.
 ## What a key can do
 
 One key covers every team you are a member of, and acts as you with your own git token. A platform admin's key is no
-wider than their memberships.
+wider than their memberships, apart from the admin tool below.
 
 | Tool | What it does |
 |---|---|
@@ -28,7 +28,21 @@ wider than their memberships.
 | `ci_status` | Runs queued or running now |
 
 `merge_pr` refuses while there are conflicts, a failed or unfinished check, a review still wanted, changes requested,
-or nothing to merge. There are no tools for releases, deletes, members, secrets or platform administration.
+or nothing to merge. There are no tools for releases, deletes, members or secret values.
+
+## Platform admins
+
+| Tool | What it does |
+|---|---|
+| `user_activity` | By email: the account, teams, viewer access, MCP keys, secrets last set (names only), sign-ins and git activity in every team, for the last 30 days (up to 365) |
+
+Ask, for example, "show all activity for someone@example.com in the last week". Other people are not offered the tool,
+and each lookup is written to the control-plane log with who asked. It does not show console clicks, which
+Ignition does not record, or releases cut from the console, which git records as the bot's. Activity in a team goes
+when the person's git account there is removed. Sign-ins are kept for 30 days.
+
+The console's **Sign-ins** page lists the same sign-ins for everyone: password, passkey and emailed link, accepted or
+refused, and refused MCP keys (accepted ones are not listed; **Account** shows when a key was last used).
 
 Keys last up to 365 days (90 by default). Revoke your own on **Account**; a platform admin can revoke a person's keys
-on **Users**. Treat a key like a password: it can merge to `main`.
+on **Users**. Treat a key like a password: it can merge to `main`, and an admin's can read anyone's activity.

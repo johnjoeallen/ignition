@@ -32,9 +32,12 @@ public class McpController {
     private final McpKeyService keys;
     private final McpTools tools;
     private final IgnitionProperties props;
+    private final net.dublinux.ignition.auth.LoginAudit audit;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public McpController(McpKeyService keys, McpTools tools, IgnitionProperties props) {
+    public McpController(McpKeyService keys, McpTools tools, IgnitionProperties props,
+                         net.dublinux.ignition.auth.LoginAudit audit) {
+        this.audit = audit;
         this.keys = keys;
         this.tools = tools;
         this.props = props;
@@ -43,7 +46,8 @@ public class McpController {
     @PostMapping(path = "/mcp", produces = "application/json")
     public ResponseEntity<String> handle(@RequestHeader(value = "Authorization", required = false) String authorization,
                                          @RequestHeader(value = "Origin", required = false) String origin,
-                                         @RequestBody String body) {
+                                         @RequestBody String body,
+                                         jakarta.servlet.http.HttpServletRequest request) {
         if (origin != null && !sameOrigin(origin)) {
             return ResponseEntity.status(403).build();
         }
@@ -51,6 +55,10 @@ public class McpController {
                 ? authorization.substring(7).strip() : null;
         AppUser user = keys.authenticate(key).orElse(null);
         if (user == null) {
+            // Accepted keys are not recorded: every tool call would be a sign-in. A request with no key is a probe.
+            if (key != null) {
+                audit.failure("MCP key", keys.ownerOf(key).orElse(null), "key refused", request);
+            }
             return ResponseEntity.status(401).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build();
         }
         JsonNode msg;
@@ -75,7 +83,7 @@ public class McpController {
                         "serverInfo", Map.of("name", "ignition", "version", "1")));
             }
             case "ping" -> result(id, Map.of());
-            case "tools/list" -> result(id, Map.of("tools", McpTools.TOOLS.stream().map(McpController::schema).toList()));
+            case "tools/list" -> result(id, Map.of("tools", McpTools.toolsFor(user).stream().map(McpController::schema).toList()));
             case "tools/call" -> result(id, call(user, params));
             default -> error(id, -32601, "method not found");
         };
@@ -104,7 +112,7 @@ public class McpController {
         return Map.of("name", tool.name(), "description", tool.description(), "inputSchema", Map.of(
                 "type", "object", "properties", properties,
                 "required", tool.params().stream().map(McpTools.Param::name)
-                        .filter(n -> !(tool.name().equals("create_issue") && n.equals("body"))).toList()));
+                        .filter(n -> !(tool.name().equals("create_issue") && n.equals("body")) && !n.equals("days")).toList()));
     }
 
     private boolean sameOrigin(String origin) {

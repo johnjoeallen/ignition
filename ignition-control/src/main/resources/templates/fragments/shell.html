@@ -23,6 +23,8 @@
               <i class="bi bi-people"></i> Teams</a>
             <a th:if="${isPlatformAdmin}" class="nav-link" th:classappend="${active == 'users'} ? ' active'" href="/users">
               <i class="bi bi-person-gear"></i> Users</a>
+            <a th:if="${isPlatformAdmin}" class="nav-link" th:classappend="${active == 'sign-ins'} ? ' active'" href="/sign-ins">
+              <i class="bi bi-shield-check"></i> Sign-ins</a>
             <a th:if="${isPlatformAdmin}" class="nav-link" th:classappend="${active == 'nodes'} ? ' active'" href="/nodes">
               <i class="bi bi-hdd-stack"></i> Nodes</a>
             <a th:if="${isPlatformAdmin}" class="nav-link" th:classappend="${active == 'routes'} ? ' active'" href="/routes">

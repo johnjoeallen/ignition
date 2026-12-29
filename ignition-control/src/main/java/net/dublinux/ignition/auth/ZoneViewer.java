@@ -41,6 +41,7 @@ public class ZoneViewer {
 
     public String zoneSlug() { return zoneSlug; }
     public String email() { return email; }
+    public Instant addedAt() { return addedAt; }
 
     public static class Key implements Serializable {
         private String zoneSlug;

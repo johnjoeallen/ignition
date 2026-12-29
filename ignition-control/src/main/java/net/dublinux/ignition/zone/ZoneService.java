@@ -239,6 +239,12 @@ public class ZoneService {
         return stored.isBlank() ? usernameFromEmail(email) : stored;
     }
 
+    /** The git login recorded for this email in a team, or empty — never a guess that could be someone else's. */
+    public java.util.Optional<String> recordedGitUsername(String slug, String email) {
+        return java.util.Optional.of(zones.secret(slug, "git_user_" + email.toLowerCase(Locale.ROOT)))
+                .filter(name -> !name.isBlank());
+    }
+
     /**
      * The stored credentials for a git login — null fields if never
      * provisioned/minted. Decrypted with a key derived from {@code userId}
@@ -876,7 +882,7 @@ public class ZoneService {
 
     static final int MAX_BRANCH_NAME = 100;
 
-    public record IssueView(int number, String title, String htmlUrl, String branchName) {}
+    public record IssueView(int number, String title, String body, String htmlUrl, String branchName) {}
 
     /**
      * Open issues on a repo — not pull requests, even though Forgejo shares
@@ -896,17 +902,65 @@ public class ZoneService {
         var res = forgejo.get(slug, "/repos/%s/%s/issues?type=issues&state=open&limit=50".formatted(slug, repo));
         List<IssueView> out = new ArrayList<>();
         if (res.ok() && res.body() != null && res.body().isArray()) {
+            java.util.Set<String> existing = null;
             for (JsonNode i : res.body()) {
                 if (i.hasNonNull("pull_request")) {
                     continue; // a PR, not a plain issue — see above
                 }
                 int number = i.path("number").asInt();
                 String title = i.path("title").asText("");
-                out.add(new IssueView(number, title, i.path("html_url").asText(""), issueBranch(number, title)));
+                if (existing == null) {
+                    existing = branchNames(slug, repo).orElse(null);
+                }
+                out.add(new IssueView(number, title, i.path("body").asText(""), i.path("html_url").asText(""),
+                        existing == null ? issueBranch(number, title) : branchAmong(existing, number, title)));
             }
-            ensureIssueBranches(slug, repo, out);
+            if (existing != null) { // can't tell what exists — don't guess
+                ensureIssueBranches(slug, repo, out, existing);
+            }
         }
         return out;
+    }
+
+    /**
+     * The branch of an issue. Its name was made from the title the issue was opened with, which may have been
+     * edited since, so fall back to the branch that starts with the issue's number.
+     */
+    public String branchFor(String slug, String repo, int number, String title) {
+        return branchNames(slug, repo).map(names -> branchAmong(names, number, title))
+                .orElseGet(() -> issueBranch(number, title));
+    }
+
+    private static String branchAmong(java.util.Set<String> existing, int number, String title) {
+        String expected = issueBranch(number, title);
+        if (existing.contains(expected)) {
+            return expected;
+        }
+        return existing.stream().filter(b -> b.startsWith(number + "-")).sorted().findFirst().orElse(expected);
+    }
+
+    /** Empty if Forgejo can't be asked. */
+    private java.util.Optional<java.util.Set<String>> branchNames(String slug, String repo) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (int page = 1; page <= 20; page++) { // Forgejo returns at most 50 a page
+            var res = forgejo.get(slug, "/repos/%s/%s/branches?limit=50&page=%d".formatted(slug, repo, page));
+            if (!res.ok() || res.body() == null || !res.body().isArray()) {
+                return java.util.Optional.empty();
+            }
+            res.body().forEach(b -> names.add(b.path("name").asText("")));
+            if (res.body().size() < 50) {
+                break;
+            }
+        }
+        return java.util.Optional.of(names);
+    }
+
+    /** Edits an issue as the person doing it. Its branch keeps its name. */
+    public ForgejoClient.Response editIssue(String slug, String repo, String email, java.util.UUID userId,
+                                            int number, String title, String body) {
+        moveLock.requireNotMoving(slug, repo);
+        return forgejo.patchAsUser(slug, "/repos/%s/%s/issues/%d".formatted(slug, repo, number),
+                Map.of("title", title, "body", body == null ? "" : body), myPat(slug, email, userId));
     }
 
     /**
@@ -942,21 +996,7 @@ public class ZoneService {
      * whose derived branch is missing gets it created off {@code main}. Best-effort, as the bot —
      * a failure is logged and retried on the next listing.
      */
-    private void ensureIssueBranches(String slug, String repo, List<IssueView> open) {
-        if (open.isEmpty()) {
-            return;
-        }
-        java.util.Set<String> existing = new java.util.HashSet<>();
-        for (int page = 1; page <= 20; page++) { // Forgejo returns at most 50 a page
-            var res = forgejo.get(slug, "/repos/%s/%s/branches?limit=50&page=%d".formatted(slug, repo, page));
-            if (!res.ok() || res.body() == null || !res.body().isArray()) {
-                return; // can't tell what exists — don't guess
-            }
-            res.body().forEach(b -> existing.add(b.path("name").asText("")));
-            if (res.body().size() < 50) {
-                break;
-            }
-        }
+    private void ensureIssueBranches(String slug, String repo, List<IssueView> open, java.util.Set<String> existing) {
         for (IssueView i : open) {
             if (existing.contains(i.branchName())) {
                 continue;
@@ -1092,7 +1132,7 @@ public class ZoneService {
     public ForgejoClient.Response openPrForIssue(String slug, String repo, String email, java.util.UUID userId,
                                                  int issueNumber, String issueTitle) {
         return createPullRequest(slug, repo, email, userId, issueTitle,
-                issueBranch(issueNumber, issueTitle), "main", "Closes #" + issueNumber);
+                branchFor(slug, repo, issueNumber, issueTitle), "main", "Closes #" + issueNumber);
     }
 
     /** Not exposed on its own — only {@link #openPrForIssue} calls this. */
@@ -1107,7 +1147,7 @@ public class ZoneService {
     /** Merges the open PR for an issue's branch — found by matching {@code pulls()} on the derived branch name. */
     public ForgejoClient.Response mergePrForIssue(String slug, String repo, String email, java.util.UUID userId,
                                                   int issueNumber, String issueTitle) {
-        String branch = issueBranch(issueNumber, issueTitle);
+        String branch = branchFor(slug, repo, issueNumber, issueTitle);
         String pat = myPat(slug, email, userId);
         var pr = pulls(slug, repo).stream()
                 .filter(p -> p.head().equals(branch))
@@ -1156,7 +1196,7 @@ public class ZoneService {
      */
     public ForgejoClient.Response closePrForIssue(String slug, String repo, String email, java.util.UUID userId,
                                                   int issueNumber, String issueTitle) {
-        String branch = issueBranch(issueNumber, issueTitle);
+        String branch = branchFor(slug, repo, issueNumber, issueTitle);
         String pat = myPat(slug, email, userId);
         var pr = pulls(slug, repo).stream()
                 .filter(p -> p.head().equals(branch))
@@ -1630,7 +1670,8 @@ public class ZoneService {
                 }
                 int number = i.path("number").asInt();
                 String title = i.path("title").asText("");
-                out.add(new IssueView(number, title, i.path("html_url").asText(""), issueBranch(number, title)));
+                out.add(new IssueView(number, title, i.path("body").asText(""), i.path("html_url").asText(""),
+                        issueBranch(number, title)));
             }
         }
         return out;

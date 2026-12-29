@@ -48,6 +48,7 @@ public class ZoneMember {
     public String zoneSlug() { return zoneSlug; }
     public UUID userId() { return userId; }
     public Role role() { return role; }
+    public Instant addedAt() { return addedAt; }
     public void setRole(Role role) { this.role = role; }
 
     public static class Key implements Serializable {
