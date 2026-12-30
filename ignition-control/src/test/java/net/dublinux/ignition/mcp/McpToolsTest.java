@@ -61,7 +61,7 @@ class McpToolsTest {
                 .thenReturn(new ForgejoClient.Response(204, null));
         when(zoneService.myPat("qb", alice.email(), alice.id())).thenReturn("pat");
         when(zoneService.branchFor("qb", "shop", 1, "Fix it")).thenReturn("1-fix-it");
-        tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none(), activity);
+        tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none(), activity, new CiLogs(forgejo));
     }
 
     private Object call(String tool, String args) {
@@ -100,6 +100,21 @@ class McpToolsTest {
 
         assertThatThrownBy(() -> call("create_app", "{\"team\":\"qb\",\"name\":\"!!\"}"))
                 .hasMessageContaining("letter or digit");
+    }
+
+    @Test
+    void ciLogsStopWhereForgejoRepeatsTheFirstJob() {
+        var first = new ForgejoClient.Log("x received task 3 of job build, triggered by event: push", List.of("boom"), 40);
+        var second = new ForgejoClient.Log("x received task 4 of job deploy, triggered by event: push", List.of("ok"), 1);
+        // as Forgejo 15: attempts in the address, and a job number past the last answers with the first
+        ForgejoClient.WebSession session = (path, max) -> !path.endsWith("/attempt/1/logs") ? null
+                : path.contains("/jobs/1/") ? second : first;
+        when(forgejo.webSignIn("qb")).thenReturn(java.util.Optional.of(session));
+
+        String out = json.writeValueAsString(call("ci_logs", "{\"team\":\"qb\",\"app\":\"shop\",\"run\":7}"));
+
+        assertThat(out).contains("\"build\"", "\"deploy\"", "boom", "\"failed\":false", "\"earlier_lines_left_out\":39");
+        assertThat(out.split("boom", -1)).hasSize(2);
     }
 
     @Test

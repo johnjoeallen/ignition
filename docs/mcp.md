@@ -31,6 +31,7 @@ wider than their memberships, apart from the admin tool below.
 | `open_pr`, `get_pr`, `merge_pr` | The issue's pull request into `main`; merging is a squash |
 | `close` | Closes an issue, pull request or branch without merging: the PR and issue are closed and the branch deleted, or kept if you say so |
 | `ci_status` | Runs queued or running now |
+| `ci_logs` | The latest CI runs; for one of them, which jobs failed and the log lines that show why, or more of each log on request |
 | `latest_skills`, `latest_workflows` | The current skill and CI workflow files, to update a project's copy |
 | `release_status`, `release` | What is unreleased, and a `major`, `minor` or `fix` release after your yes. Any team member can, as in the console |
 | `help` | What you can ask for |

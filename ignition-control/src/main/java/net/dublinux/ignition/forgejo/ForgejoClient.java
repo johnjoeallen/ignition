@@ -186,11 +186,7 @@ public class ForgejoClient {
         //    (http://<edge address>:80) with the zone's git Host header — the node's Traefik
         //    routes it to the container, and the container name means nothing from here.
         EdgeTarget edge = edgeTarget(slug);
-        // (an edge address is a bare host in production, so :80; a host:port is accepted for tests)
-        String base = edge != null
-                ? "http://" + (edge.address().contains(":") ? edge.address() : edge.address() + ":80")
-                : "http://zone-" + slug + "-forgejo:3000";
-        String url = base + "/api/v1" + path;
+        String url = base(slug, edge) + "/api/v1" + path;
         log.info("[{}] -> {} {} ({}, body keys {})", slug, method, url,
                 authDescription, body == null ? "none" : body.keySet());
         try {
@@ -232,6 +228,122 @@ public class ForgejoClient {
             Thread.currentThread().interrupt();
             return new Response(502, error("interrupted"));
         }
+    }
+
+    private static String base(String slug, EdgeTarget edge) {
+        // (an edge address is a bare host in production, so :80; a host:port is accepted for tests)
+        return edge != null
+                ? "http://" + (edge.address().contains(":") ? edge.address() : edge.address() + ":80")
+                : "http://zone-" + slug + "-forgejo:3000";
+    }
+
+    // --- the web UI, for what the API does not offer -----------------------
+
+    /** The end of a downloaded log; {@code first} is its first line and {@code total} the whole file's lines. */
+    public record Log(String first, java.util.List<String> lines, int total) {}
+
+    public interface WebSession {
+        /** The last {@code max} lines of a job's log, or null if there is none at that address. */
+        Log log(String path, int max);
+    }
+
+    private static final java.util.regex.Pattern CSRF =
+            java.util.regex.Pattern.compile("name=\"_csrf\" value=\"([^\"]*)\"");
+    private static final int MAX_LINE = 500;
+
+    /** Signs in to the zone's web UI as the bot; empty if it can't. The cookies never leave this class. */
+    public java.util.Optional<WebSession> webSignIn(String slug) {
+        String user = zones.secret(slug, "forgejo_username");
+        String pass = zones.secret(slug, "forgejo_password");
+        if (user.isBlank() || pass.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        EdgeTarget edge = edgeTarget(slug);
+        String base = base(slug, edge);
+        var cookies = new java.util.LinkedHashMap<String, String>();
+        try {
+            var page = http.send(web(base + "/user/login", edge, cookies).build(), HttpResponse.BodyHandlers.ofString());
+            keep(page, cookies);
+            String form = "user_name=" + encode(user) + "&password=" + encode(pass);
+            var csrf = CSRF.matcher(page.body()); // Forgejo 11 asks for it, 15 has none
+            if (csrf.find()) {
+                form += "&_csrf=" + encode(csrf.group(1));
+            }
+            var signedIn = http.send(web(base + "/user/login", edge, cookies)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.discarding());
+            if (signedIn.statusCode() != 303) { // a refused password answers 200 with the form again
+                log.warn("[{}] web sign-in refused ({})", slug, signedIn.statusCode());
+                return java.util.Optional.empty();
+            }
+            keep(signedIn, cookies);
+        } catch (java.io.IOException e) {
+            log.warn("[{}] web sign-in failed: {}", slug, e.getMessage());
+            return java.util.Optional.empty();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of((path, max) -> download(slug, web(base + path, edge, cookies).build(), max));
+    }
+
+    private Log download(String slug, HttpRequest request, int max) {
+        try {
+            var res = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (var in = new java.io.BufferedReader(new java.io.InputStreamReader(res.body(), StandardCharsets.UTF_8))) {
+                if (res.statusCode() != 200) {
+                    return null;
+                }
+                var last = new java.util.ArrayDeque<String>();
+                String first = null;
+                int total = 0;
+                for (String line = in.readLine(); line != null; line = in.readLine()) {
+                    if (line.length() > MAX_LINE) {
+                        line = line.substring(0, MAX_LINE) + "…";
+                    }
+                    if (first == null) {
+                        first = line;
+                    }
+                    last.add(line);
+                    total++;
+                    if (last.size() > max) {
+                        last.remove();
+                    }
+                }
+                return new Log(first == null ? "" : first, java.util.List.copyOf(last), total);
+            }
+        } catch (java.io.IOException e) {
+            log.warn("[{}] reading a log failed: {}", slug, e.getMessage());
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private static HttpRequest.Builder web(String url, EdgeTarget edge, Map<String, String> cookies) {
+        var rb = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30));
+        if (edge != null) {
+            rb.header("Host", edge.gitHost());
+        }
+        if (!cookies.isEmpty()) {
+            rb.header("Cookie", cookies.entrySet().stream().map(c -> c.getKey() + "=" + c.getValue())
+                    .collect(java.util.stream.Collectors.joining("; ")));
+        }
+        return rb;
+    }
+
+    private static void keep(HttpResponse<?> res, Map<String, String> cookies) {
+        for (String set : res.headers().allValues("Set-Cookie")) {
+            String[] pair = set.split(";", 2)[0].split("=", 2);
+            if (pair.length == 2 && !pair[1].isEmpty()) {
+                cookies.put(pair[0], pair[1]);
+            }
+        }
+    }
+
+    private static String encode(String value) {
+        return java.net.URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private static String tail(String token) {
