@@ -179,17 +179,34 @@
             <button class="btn btn-sm btn-link px-0">Re-create mirror</button>
           </form>
         </div>
-        <form method="post" th:action="@{/teams/{slug}/repos/{repo}/description(slug=${zoneSlug},repo=${repoName})}"
-              class="row g-2 align-items-end mt-3 pt-3 border-top mx-0">
-          <div class="col-12">
-            <label class="form-label small mb-1" for="repoDescription">description <span class="text-body-secondary">(markdown)</span></label>
-            <textarea class="form-control form-control-sm font-monospace" id="repoDescription" name="description"
-                      rows="4" maxlength="2048" th:text="${repoInfo.description}" data-md-editor></textarea>
+        <div class="mt-3 pt-3 border-top">
+          <div class="d-flex align-items-center gap-2 mb-1">
+            <span class="small text-body-secondary">description</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="offcanvas"
+                    data-bs-target="#descriptionPanel"><i class="bi bi-pencil"></i> Edit</button>
           </div>
-          <div class="col-auto">
-            <button class="btn btn-sm btn-outline-secondary">Save</button>
+          <div class="md-view" th:unless="${#strings.isEmpty(repoInfo.description)}"
+               th:text="${repoInfo.description}" data-md>a card app</div>
+          <div class="small text-body-secondary" th:if="${#strings.isEmpty(repoInfo.description)}">none yet</div>
+        </div>
+        <div class="offcanvas offcanvas-end" tabindex="-1" id="descriptionPanel" style="width:min(60rem,100vw)">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title">Description</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
           </div>
-        </form>
+          <form method="post" th:action="@{/teams/{slug}/repos/{repo}/description(slug=${zoneSlug},repo=${repoName})}"
+                class="offcanvas-body d-flex flex-column gap-3">
+            <div>
+              <label class="form-label small mb-1" for="repoDescription">description <span class="text-body-secondary">(markdown)</span></label>
+              <textarea class="form-control font-monospace" id="repoDescription" name="description"
+                        rows="22" maxlength="2048" th:text="${repoInfo.description}" data-md-editor></textarea>
+            </div>
+            <div class="text-end">
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="offcanvas">Cancel</button>
+              <button class="btn btn-accent btn-sm">Save</button>
+            </div>
+          </form>
+        </div>
         </div>
 
         <!-- Unreleased-work strip: what's on main that the latest release doesn't have. -->
