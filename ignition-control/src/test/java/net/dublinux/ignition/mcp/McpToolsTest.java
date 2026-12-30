@@ -87,6 +87,22 @@ class McpToolsTest {
     }
 
     @Test
+    void anAppIsCreatedOnlyUnderAFreeName() {
+        var made = new ForgejoClient.Response(201, json.readTree("{\"clone_url\":\"https://git/qb/my-app.git\"}"));
+        when(zoneService.createApp("qb", "my-app", "", "My App")).thenReturn(made);
+        String args = "{\"team\":\"qb\",\"name\":\" My App \"}";
+        // the stubbed git answers 200 for any repo, so the name is taken
+        assertThatThrownBy(() -> call("create_app", args)).hasMessageContaining("already has an app");
+        verify(zoneService, never()).createApp(anyString(), anyString(), anyString(), anyString());
+
+        when(forgejo.get("qb", "/repos/qb/my-app")).thenReturn(new ForgejoClient.Response(404, null));
+        assertThat(json.writeValueAsString(call("create_app", args))).contains("https://git/qb/my-app.git");
+
+        assertThatThrownBy(() -> call("create_app", "{\"team\":\"qb\",\"name\":\"!!\"}"))
+                .hasMessageContaining("letter or digit");
+    }
+
+    @Test
     void anAppDescriptionCanBeChangedOrClearedButNotOmitted() {
         when(zoneService.updateRepoDescription(anyString(), anyString(), anyString()))
                 .thenReturn(new ForgejoClient.Response(200, null));

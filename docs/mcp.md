@@ -25,6 +25,7 @@ wider than their memberships, apart from the admin tool below.
 |---|---|
 | `current_app` | Which team and app a checkout belongs to, from its remote |
 | `list_teams`, `list_apps` | Your teams, and a team's apps with clone URLs |
+| `create_app` | A new app with its starter files and workflows, as **Create app** in the console does. Any team member can. Refused if the name is taken; nothing is deployed |
 | `set_app_description` | Change an app's description, as any team member can in the console |
 | `list_issues`, `get_issue`, `create_issue`, `comment_issue` | Issues; a new one gets its branch at once. "Show open issues" lists the current app's; name apps, or say all, for others |
 | `open_pr`, `get_pr`, `merge_pr` | The issue's pull request into `main`; merging is a squash |

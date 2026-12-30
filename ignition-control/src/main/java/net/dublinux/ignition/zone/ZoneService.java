@@ -1372,6 +1372,13 @@ public class ZoneService {
 
         boolean configured = seedDeployConfig(slug, name, zone);
 
+        if (configured && !displayName.equals(name)) {
+            var key = new net.dublinux.ignition.app.DeployedApp.Key(slug, name);
+            var cfg = appConfigs.findById(key).orElseGet(() -> new net.dublinux.ignition.app.AppConfig(slug, name, null));
+            cfg.setDisplayName(displayName);
+            appConfigs.save(cfg);
+        }
+
         // After seeding, not before — the scaffold commits above go straight
         // to main themselves, so protecting it first would just block them.
         protectMainBranch(slug, name);

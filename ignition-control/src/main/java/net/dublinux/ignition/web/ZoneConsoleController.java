@@ -425,12 +425,6 @@ public class ZoneConsoleController {
             return redirect(slug, "app name needs at least one letter or digit");
         }
         var res = zones.createApp(slug, key, description == null ? null : description.replace("\r\n", "\n"), display);
-        if (res.ok() && !display.equals(key)) {
-            AppConfig c = appConfigs.findById(new net.dublinux.ignition.app.DeployedApp.Key(slug, key))
-                    .orElseGet(() -> new AppConfig(slug, key, null));
-            c.setDisplayName(display);
-            appConfigs.save(c);
-        }
         return back(slug, res, "app " + display + " created"
                 + (display.equals(key) ? "" : " (repo and key: " + key + ")") + " — clone it, push, then Release");
     }

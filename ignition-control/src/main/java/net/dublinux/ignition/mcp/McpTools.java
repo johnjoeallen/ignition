@@ -66,6 +66,10 @@ public class McpTools {
                     List.of(new Param("remote_url", "string", "the checkout's origin URL"))),
             new Tool("list_teams", "The teams you are a member of, and your role in each.", List.of()),
             new Tool("list_apps", "A team's apps and their clone URLs.", List.of(TEAM)),
+            new Tool("create_app", "Create a new app: a git repo with a starter page and the CI workflows, the same as "
+                    + "the console's Create app. Only when the user asks, with the name they gave. Deploys nothing.",
+                    List.of(TEAM, new Param("name", "string", "the app's name, as the user gave it"),
+                            new Param("description", "string", "what the app is, markdown", true))),
             new Tool("set_app_description", "Change an app's description, shown in the console and in git. Only when "
                     + "the user asks. Empty clears it.",
                     List.of(TEAM, APP, new Param("description", "string", "the new description"))),
@@ -191,6 +195,7 @@ public class McpTools {
             case "list_teams" -> Map.of("teams", access.zonesFor(user.id()).stream()
                     .map(t -> Map.of("team", t.slug(), "role", role(t.role()))).toList());
             case "list_apps" -> listApps(member(user, args));
+            case "create_app" -> createApp(user, args);
             case "set_app_description" -> setDescription(user, args);
             case "list_issues" -> {
                 String team = member(user, args);
@@ -241,7 +246,7 @@ public class McpTools {
         return Map.of(
                 "ask_for", List.of(
                         "what team and app am I in?", "list my teams / apps",
-                        "show open issues (this app)", "show open issues for shop and blog, or for all apps",
+                        "create an app called …", "show open issues (this app)", "show open issues for shop and blog, or for all apps",
                         "open an issue for …", "work on issue 12", "merge it", "release it", "set this app's description to …", "close issue 12", "close issue 12 but keep the branch",
                         "is CI still running?", "update the ignition skills", "update the ignition workflows"),
                 "slash_commands", PROMPTS.stream()
@@ -319,6 +324,32 @@ public class McpTools {
         res.forEach(r -> apps.add(Map.of("app", r.path("name").asText(""),
                 "clone_url", r.path("clone_url").asText(""), "description", r.path("description").asText(""))));
         return Map.of("team", team, "apps", apps);
+    }
+
+    private Object createApp(AppUser user, JsonNode args) {
+        String team = member(user, args);
+        String name = text(args, "name").strip();
+        String key = ZoneService.sanitizeAppName(name);
+        if (key.isEmpty()) {
+            throw new ToolError("an app name needs at least one letter or digit");
+        }
+        String description = args.path("description").asString("").strip();
+        return writing(user, team, key, "create_app", () -> {
+            // on an existing repo, creating again is a repair that adds files to it: that stays in the console
+            var found = forgejo.get(team, "/repos/" + team + "/" + key);
+            if (found.ok()) {
+                throw new ToolError(team + " already has an app called " + key);
+            }
+            if (found.status() != 404) {
+                throw new ToolError("checking for " + key + " failed (" + found.status() + "): " + found.message());
+            }
+            var res = zoneService.createApp(team, key, description, name);
+            if (!res.ok()) {
+                throw new ToolError("creating the app failed (" + res.status() + "): " + res.message());
+            }
+            return Map.of("app", key, "clone_url", res.body().path("clone_url").asString(""),
+                    "note", "clone it, push, then release — nothing is deployed yet");
+        });
     }
 
     private Object setDescription(AppUser user, JsonNode args) {
