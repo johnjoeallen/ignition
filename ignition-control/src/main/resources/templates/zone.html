@@ -192,9 +192,10 @@
           <label class="form-label small mb-1">name</label>
           <input class="form-control form-control-sm" name="name" required title="Any case or spaces — the repo name is a lowercase-and-dashes version of this">
         </div>
-        <div class="col-auto">
-          <label class="form-label small mb-1">description</label>
-          <input class="form-control form-control-sm" name="description" style="min-width:20rem">
+        <div class="col-12">
+          <label class="form-label small mb-1" for="appDescription">description <span class="text-body-secondary">(markdown)</span></label>
+          <textarea class="form-control form-control-sm font-monospace" id="appDescription" name="description"
+                    rows="4" maxlength="2048" data-md-editor></textarea>
         </div>
         <div class="col-auto">
           <button class="btn btn-accent btn-sm"><i class="bi bi-plus-lg"></i> Create app</button>
@@ -216,7 +217,8 @@
                 <a th:href="@{/teams/{slug}/repos/{repo}(slug=${zoneSlug},repo=${a.name})}" th:text="${a.displayName}">flora</a>
               </td>
               <td class="text-body-secondary" style="overflow-wrap:anywhere;min-width:12rem;width:35%"
-                  th:text="${#strings.isEmpty(a.description)} ? '—' : ${a.description}">a nice app</td>
+                  ><span th:if="${#strings.isEmpty(a.description)}">—</span><div class="md-view"
+                  th:unless="${#strings.isEmpty(a.description)}" th:text="${a.description}" data-md>a nice app</div></td>
               <td>
                 <span th:if="${a.deployed}" class="d-inline-flex align-items-center gap-2">
                   <span class="ign-pill" th:classappend="${a.running} ? ' ign-pill-ok' : ' ign-pill-off d-none'"
@@ -334,6 +336,7 @@
           </tbody>
         </table>
       </div>
+      <script src="/js/md-editor.js"></script>
     </main>
   </div>
 </body>

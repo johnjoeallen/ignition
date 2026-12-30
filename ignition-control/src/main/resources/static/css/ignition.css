@@ -968,3 +968,8 @@ a:not(.btn):not(.nav-link):not(.brand):hover { color: var(--link-hover); text-de
   border-bottom: 1px solid #3b5a9a;
 }
 .ign-update[hidden] { display: none; }
+
+/* a markdown description inside a table cell: keep it the size of the cell's own text */
+.md-view > :last-child { margin-bottom: 0 !important; }
+.md-view h1, .md-view h2, .md-view h3, .md-view h4, .md-view h5, .md-view h6 { font-size: 1em; font-weight: 600; margin-bottom: .25rem; }
+.md-view ul, .md-view ol { padding-left: 1.25rem; }

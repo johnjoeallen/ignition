@@ -1,7 +1,8 @@
 // Minimal markdown editor: toolbar + Write/Preview over a <textarea data-md-editor>.
-// No dependencies; preview escapes HTML first, so it is safe to inject.
+// No dependencies; rendering escapes HTML, quotes included, first, so it is safe to inject.
+// An element with data-md has its text rendered in place.
 (function () {
-  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function inline(s) {
     return esc(s)
       .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -94,4 +95,7 @@
     });
   }
   document.querySelectorAll('textarea[data-md-editor]').forEach(init);
+  document.querySelectorAll('[data-md]').forEach(function (el) {
+    el.innerHTML = render(el.textContent.replace(/\r/g, ''));
+  });
 })();

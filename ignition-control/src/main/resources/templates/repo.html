@@ -181,10 +181,10 @@
         </div>
         <form method="post" th:action="@{/teams/{slug}/repos/{repo}/description(slug=${zoneSlug},repo=${repoName})}"
               class="row g-2 align-items-end mt-3 pt-3 border-top mx-0">
-          <div class="col-auto flex-grow-1">
-            <label class="form-label small mb-1">description</label>
-            <input class="form-control form-control-sm" name="description" th:value="${repoInfo.description}"
-                   style="max-width:32rem">
+          <div class="col-12">
+            <label class="form-label small mb-1" for="repoDescription">description <span class="text-body-secondary">(markdown)</span></label>
+            <textarea class="form-control form-control-sm font-monospace" id="repoDescription" name="description"
+                      rows="4" maxlength="2048" th:text="${repoInfo.description}" data-md-editor></textarea>
           </div>
           <div class="col-auto">
             <button class="btn btn-sm btn-outline-secondary">Save</button>

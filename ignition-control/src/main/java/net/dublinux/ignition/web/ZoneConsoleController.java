@@ -424,7 +424,7 @@ public class ZoneConsoleController {
         if (key.isEmpty()) {
             return redirect(slug, "app name needs at least one letter or digit");
         }
-        var res = zones.createApp(slug, key, description, display);
+        var res = zones.createApp(slug, key, description == null ? null : description.replace("\r\n", "\n"), display);
         if (res.ok() && !display.equals(key)) {
             AppConfig c = appConfigs.findById(new net.dublinux.ignition.app.DeployedApp.Key(slug, key))
                     .orElseGet(() -> new AppConfig(slug, key, null));
@@ -747,7 +747,7 @@ public class ZoneConsoleController {
     @PostMapping("/teams/{slug}/repos/{repo}/description")
     public String updateDescription(@PathVariable String slug, @PathVariable String repo,
                                     @RequestParam(required = false, defaultValue = "") String description) {
-        var res = zones.updateRepoDescription(slug, repo, description);
+        var res = zones.updateRepoDescription(slug, repo, description.replace("\r\n", "\n"));
         return redirectRepo(slug, repo, res.ok() ? "description updated"
                 : "Forgejo said (%d): %s".formatted(res.status(), res.message()));
     }
