@@ -232,6 +232,11 @@ public class TeamMoveService {
                 continue;
             }
             String who = f[0].replaceFirst("^/", "");
+            // the dind image declares this for a root engine; our rootless one stores nothing there
+            if (who.equals("zone-" + slug + "-dind") && f[3].equals("/var/lib/docker")
+                    && ANONYMOUS.matcher(f[2]).matches()) {
+                continue;
+            }
             if (f[1].equals("volume") && ANONYMOUS.matcher(f[2]).matches()) {
                 warnings.add(who + " keeps " + f[3] + " in an unnamed volume, which is not copied and stays on the old node"
                         + "; if it matters, give it a name in compose.yaml first");

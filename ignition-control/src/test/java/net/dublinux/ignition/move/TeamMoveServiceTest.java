@@ -332,6 +332,16 @@ public class TeamMoveServiceTest {
     }
 
     @Test
+    void theSandboxesUnusedVolumeIsNotWarnedAbout() {
+        String id = "a".repeat(64);
+        docker.mounts = "/zone-qb-dind\tvolume\t" + id + "\t/var/lib/docker\n";
+        assertThat(svc.preflight("qb", "new").warnings()).noneMatch(w -> w.contains("unnamed volume"));
+        // anything else unnamed there, or an app's own /var/lib/docker, is still said
+        docker.mounts = "/zone-qb-dind\tvolume\t" + id + "\t/srv\n/web\tvolume\t" + id + "\t/var/lib/docker\n";
+        assertThat(svc.preflight("qb", "new").warnings()).filteredOn(w -> w.contains("unnamed volume")).hasSize(2);
+    }
+
+    @Test
     void onlyATypedConfirmDeletesAndOnlyWhatWasMoved() {
         move();
         assertThatThrownBy(() -> svc.confirm("qb", "")).hasMessageContaining("type the team's name");
