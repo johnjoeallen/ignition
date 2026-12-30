@@ -302,6 +302,17 @@ public class PlatformConsoleController {
         return moves.progress(slug).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
+    /** Is the old node quiet and everything answering — shown before a move is confirmed. */
+    @GetMapping("/teams/{slug}/move/check")
+    @ResponseBody
+    public ResponseEntity<Object> checkMove(@PathVariable String slug) {
+        try {
+            return ResponseEntity.ok(moves.check(slug));
+        } catch (RuntimeException e) {
+            return refused(e);
+        }
+    }
+
     @PostMapping("/teams/{slug}/move/cancel")
     @ResponseBody
     public ResponseEntity<Object> cancelMove(@PathVariable String slug) {

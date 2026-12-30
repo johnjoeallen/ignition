@@ -1,6 +1,6 @@
 // Moving a team to another node (teams page, platform admin). "Move…" opens a dialog listing the other nodes;
 // picking one asks the server what the move would copy and what is in the way, and only then can it be started.
-// The progress panel polls the move's steps, and is where a finished move is confirmed or undone.
+// The progress panel polls the move's steps, and can undo a move; a finished one is confirmed on the team's page.
 // Included inside <main>, ahead of the shell's bootstrap.bundle.js, so nothing runs until the document has loaded.
 (function () {
   function init() {
@@ -103,8 +103,7 @@
       show(p.message, p.active ? 'info' : p.state === 'CONFIRMED' ? 'success' : p.state === 'ROLLBACK_FAILED' ? 'danger'
         : p.state === 'MOVED' && p.message.indexOf('problem') < 0 && p.message.indexOf('failed') < 0 ? 'success' : 'warning');
       $('mpConfirm').classList.toggle('d-none', !p.canConfirm);
-      $('mpTeam').textContent = p.zone;
-      $('mpKept').textContent = p.kept || '';
+      $('mpFinish').href = '/teams/' + encodeURIComponent(p.zone);
       $('mpCancel').classList.toggle('d-none', !p.canCancel);
       $('mpRevert').classList.toggle('d-none', !p.canRevert);
       $('mpRevert').textContent = 'Go back to ' + p.from;
@@ -122,21 +121,17 @@
     function openPanel(s) {
       slug = s;
       $('mpSteps').innerHTML = '';
-      $('mpName').value = '';
-      $('mpDelete').disabled = true;
       panel.show();
       poll();
       clearInterval(timer);
       timer = setInterval(poll, 1500);
     }
-    function act(path, data) {
-      post(path, data).then(function () { openPanel(slug); }).catch(function (e) { show(e.message, 'danger'); });
+    function act(path) {
+      post(path).then(function () { openPanel(slug); }).catch(function (e) { show(e.message, 'danger'); });
     }
     document.querySelectorAll('[data-move-progress]').forEach(function (b) {
       b.addEventListener('click', function (e) { e.preventDefault(); openPanel(b.dataset.moveProgress); });
     });
-    $('mpName').addEventListener('input', function () { $('mpDelete').disabled = $('mpName').value.trim() !== slug; });
-    $('mpDelete').addEventListener('click', function () { act('/confirm', {name: $('mpName').value.trim()}); });
     $('mpCancel').addEventListener('click', function () { act('/cancel'); });
     $('mpRetry').addEventListener('click', function () { act('/retry'); });
     $('mpRevert').addEventListener('click', function () {

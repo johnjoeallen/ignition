@@ -299,14 +299,19 @@ Take a [backup](backups.md) first; the check warns if there is none from the las
 
 **Teams → Move…**, pick the node. Ignition first shows what it would copy and anything in the way; nothing changes
 until you press **Move team**. Then it waits for running CI jobs, stops the team, copies git and every app volume,
-compares every file, starts the team on the new node and checks it answers.
+compares every file, starts the team on the new node and checks it answers. You can close the progress panel at any time.
+
+**To finish**, open the team's page. **Finish the move** checks, there and then, that nothing of the team is running on
+the old node, that git and CI are running on the new one, and that git and each app answer. Look at the team yourself,
+for as long as you like, then confirm.
 
 - **If anything fails before the switch**, the team is started again on the old node, untouched.
 - **After the move the old node still holds everything**, stopped. It stays stopped across a reboot, and the node can
   be powered off meanwhile.
-- **Go back** (in the move's panel) runs the old copy again. Anything pushed or saved since the move stays only in the
+- **Go back** (on the team's page, or in the move's panel) runs the old copy again. Anything pushed or saved since the move stays only in the
   copy on the new node, which is kept.
-- **Confirm move** deletes the copy that isn't live, after you type the team's name. The node holding it must be on. The
+- **Confirm move** deletes the copy that isn't live, after you type the team's name. It can't be pressed while anything
+  of the team runs on that node. An app that doesn't answer is shown but doesn't stop you. The node holding it must be on. The
   team can't be moved again, or that node removed, until you confirm.
 
 Not copied: the CI build cache (it refills) and unnamed volumes (you're warned; name them in `compose.yaml`).

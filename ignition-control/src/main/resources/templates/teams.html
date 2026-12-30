@@ -66,8 +66,8 @@
                 <th:block th:if="${isPlatformAdmin}" th:with="mv=${lastMove == null ? null : lastMove.get(z.slug)}">
                   <a href="#" th:if="${mv != null and mv.state.active()}" class="badge text-bg-primary text-decoration-none"
                      th:attr="data-move-progress=${z.slug}">moving…</a>
-                  <a href="#" th:if="${mv != null and !mv.state.active() and mv.keptNode != null}" class="badge text-bg-warning text-decoration-none"
-                     th:attr="data-move-progress=${z.slug}" th:title="${mv.message}" th:text="|copy kept on ${mv.keptNode} — confirm|">confirm</a>
+                  <a th:if="${mv != null and !mv.state.active() and mv.keptNode != null}" class="badge text-bg-warning text-decoration-none"
+                     th:href="@{/teams/{s}(s=${z.slug})}" th:title="${mv.message}" th:text="|copy kept on ${mv.keptNode} — finish|">finish</a>
                   <a href="#" th:if="${mv != null and mv.state.name() == 'ROLLBACK_FAILED'}" class="badge text-bg-danger text-decoration-none"
                      th:attr="data-move-progress=${z.slug}" th:title="${mv.message}">move needs attention</a>
                 </th:block></td>
@@ -218,7 +218,7 @@
           </form>
         </div>
       </div>
-      <div th:if="${isPlatformAdmin}" class="modal fade" id="moveProgress" data-bs-backdrop="static" tabindex="-1" aria-labelledby="mpTitle">
+      <div th:if="${isPlatformAdmin}" class="modal fade" id="moveProgress" tabindex="-1" aria-labelledby="mpTitle">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
           <div class="modal-content">
             <div class="modal-header">
@@ -227,13 +227,9 @@
             </div>
             <div class="modal-body">
               <div id="mpResult" class="alert mb-0 d-none" role="status"></div>
-              <div id="mpConfirm" class="border rounded p-3 mt-3 d-none">
-                <label class="form-label small" for="mpName">When you're sure the team works, type <b id="mpTeam"></b> to delete the copy on
-                  <b id="mpKept"></b>. This can't be undone.</label>
-                <div class="d-flex gap-2">
-                  <input class="form-control form-control-sm" id="mpName" autocomplete="off" spellcheck="false">
-                  <button type="button" class="btn btn-sm btn-danger text-nowrap" id="mpDelete" disabled>Confirm move</button>
-                </div>
+              <div id="mpConfirm" class="border rounded p-3 mt-3 small d-none">
+                You can close this. When you have seen that the team works, finish the move on
+                <a id="mpFinish" href="#">the team's page</a>.
               </div>
               <ul class="list-group mt-3" id="mpSteps"></ul>
             </div>

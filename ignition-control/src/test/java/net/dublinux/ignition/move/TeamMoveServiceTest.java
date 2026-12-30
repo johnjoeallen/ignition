@@ -342,6 +342,23 @@ public class TeamMoveServiceTest {
     }
 
     @Test
+    void theCheckSeesAContainerStillRunningOnTheOldNodeAndAnAppThatDoesNotAnswer() {
+        move();
+        var good = svc.check("qb");
+        assertThat(good.oldStopped()).isTrue();
+        assertThat(good.kept()).isEqualTo("old");
+        assertThat(good.items()).filteredOn(i -> i.label().equals("shop")).allMatch(TeamMoveService.CheckItem::ok);
+
+        docker.containers.get(OLD).values().iterator().next().running()[0] = true;
+        when(appService.liveStates("qb")).thenReturn(Map.of("shop", false));
+        var bad = svc.check("qb");
+        assertThat(bad.oldStopped()).isFalse();
+        assertThat(bad.items()).filteredOn(i -> !i.ok()).extracting(TeamMoveService.CheckItem::label)
+                .contains("Nothing of the team is running on old", "shop");
+        nothingWasDeletedFromTheOldNode();
+    }
+
+    @Test
     void onlyATypedConfirmDeletesAndOnlyWhatWasMoved() {
         move();
         assertThatThrownBy(() -> svc.confirm("qb", "")).hasMessageContaining("type the team's name");

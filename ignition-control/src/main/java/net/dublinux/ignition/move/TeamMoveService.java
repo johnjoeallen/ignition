@@ -816,6 +816,57 @@ public class TeamMoveService {
                 store.steps(m.id()).stream().map(s -> new StepView(s.label(), s.state().name(), s.detail())).toList()));
     }
 
+    /** One thing to be sure of before the other copy is deleted. */
+    public record CheckItem(String label, boolean ok, String detail) {}
+
+    /** {@code oldStopped} is false if anything of the team still runs on {@code kept}, or that can't be told. */
+    public record Check(String kept, String live, boolean oldStopped, List<CheckItem> items) {}
+
+    /** Looks, now, at both nodes and at the apps, for a finished move waiting to be confirmed. Changes nothing. */
+    public Check check(String slug) {
+        TeamMove m = store.last(slug).filter(x -> x.keptNode() != null && (x.state() == State.MOVED || x.state() == State.REVERTED))
+                .orElseThrow(() -> new IllegalStateException("there is no move of " + slug + " to confirm"));
+        String kept = m.keptNode();
+        String live = zones.find(slug).orElseThrow().node();
+        List<CheckItem> items = new ArrayList<>();
+
+        CheckItem old;
+        try {
+            List<String> running = stack.containers(slug, host(kept)).stream().filter(Container::running)
+                    .map(Container::name).toList();
+            old = new CheckItem("Nothing of the team is running on " + kept, running.isEmpty(),
+                    running.isEmpty() ? "its containers are stopped" : "still running: " + String.join(", ", running));
+        } catch (RuntimeException e) {
+            old = new CheckItem("Nothing of the team is running on " + kept, false, "can't tell: " + e.getMessage());
+        }
+        items.add(old);
+
+        boolean reached = false;
+        try {
+            List<String> up = stack.containers(slug, host(live)).stream().filter(Container::running).map(Container::name).toList();
+            reached = true;
+            List<String> missing = java.util.stream.Stream.of("forgejo", "dind", "runner").map(s -> "zone-" + slug + "-" + s)
+                    .filter(name -> !up.contains(name)).toList();
+            items.add(new CheckItem("Git and CI are running on " + live, missing.isEmpty(),
+                    missing.isEmpty() ? up.size() + " containers running" : "not running: " + String.join(", ", missing)));
+        } catch (RuntimeException e) {
+            items.add(new CheckItem("Git and CI are running on " + live, false, "can't tell: " + e.getMessage()));
+        }
+
+        int git = forgejo.get(slug, "/user").status();
+        items.add(new CheckItem("Git answers", git == 200, git == 200 ? "signed in as Ignition" : "answered " + git));
+
+        // liveStates falls back to what was recorded when a node can't be asked: that would be no check at all
+        Map<String, Boolean> rel = reached ? appService.liveStates(slug) : Map.of();
+        Map<String, Boolean> dev = reached ? appService.devLiveStates(slug) : Map.of();
+        for (Deployment d : stack.deployments(slug)) {
+            boolean answers = (d.channel() == Channel.DEV ? dev : rel).getOrDefault(d.name(), false);
+            items.add(!d.running() ? new CheckItem(d.label(), true, "stopped before the move, and left stopped")
+                    : new CheckItem(d.label(), answers, answers ? "answering at its usual address" : "not answering"));
+        }
+        return new Check(kept, live, old.ok(), items);
+    }
+
     public Optional<TeamMove> last(String slug) {
         return store.last(slug);
     }
