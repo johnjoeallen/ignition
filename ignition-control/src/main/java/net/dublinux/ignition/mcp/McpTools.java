@@ -66,6 +66,9 @@ public class McpTools {
                     List.of(new Param("remote_url", "string", "the checkout's origin URL"))),
             new Tool("list_teams", "The teams you are a member of, and your role in each.", List.of()),
             new Tool("list_apps", "A team's apps and their clone URLs.", List.of(TEAM)),
+            new Tool("set_app_description", "Change an app's description, shown in the console and in git. Only when "
+                    + "the user asks. Empty clears it.",
+                    List.of(TEAM, APP, new Param("description", "string", "the new description"))),
             new Tool("list_issues", "Open issues of an app, each with the branch Ignition made for it. Asked to show "
                     + "open issues, list only the current app's (current_app) unless the user names other apps; call "
                     + "this once for each app named, or for each of list_apps if they ask for all.",
@@ -188,6 +191,7 @@ public class McpTools {
             case "list_teams" -> Map.of("teams", access.zonesFor(user.id()).stream()
                     .map(t -> Map.of("team", t.slug(), "role", role(t.role()))).toList());
             case "list_apps" -> listApps(member(user, args));
+            case "set_app_description" -> setDescription(user, args);
             case "list_issues" -> {
                 String team = member(user, args);
                 String app = app(team, args);
@@ -238,7 +242,7 @@ public class McpTools {
                 "ask_for", List.of(
                         "what team and app am I in?", "list my teams / apps",
                         "show open issues (this app)", "show open issues for shop and blog, or for all apps",
-                        "open an issue for …", "work on issue 12", "merge it", "release it", "close issue 12", "close issue 12 but keep the branch",
+                        "open an issue for …", "work on issue 12", "merge it", "release it", "set this app's description to …", "close issue 12", "close issue 12 but keep the branch",
                         "is CI still running?", "update the ignition skills", "update the ignition workflows"),
                 "slash_commands", PROMPTS.stream()
                         // the middle part is whatever the person called this server when they added it
@@ -315,6 +319,24 @@ public class McpTools {
         res.forEach(r -> apps.add(Map.of("app", r.path("name").asText(""),
                 "clone_url", r.path("clone_url").asText(""), "description", r.path("description").asText(""))));
         return Map.of("team", team, "apps", apps);
+    }
+
+    private Object setDescription(AppUser user, JsonNode args) {
+        String team = member(user, args);
+        String app = app(team, args);
+        // not text(): an empty description is a real value, a missing one is a mistake
+        if (!args.path("description").isString()) {
+            throw new ToolError("missing argument: description");
+        }
+        String description = args.path("description").asString().strip();
+        return writing(user, team, app, "set_app_description", () -> {
+            // as the console does it: Forgejo only lets a repo admin change this with their own token
+            var res = zoneService.updateRepoDescription(team, app, description);
+            if (!res.ok()) {
+                throw new ToolError("changing the description failed (" + res.status() + "): " + res.message());
+            }
+            return Map.of("app", app, "description", description);
+        });
     }
 
     // --- releases -----------------------------------------------------------

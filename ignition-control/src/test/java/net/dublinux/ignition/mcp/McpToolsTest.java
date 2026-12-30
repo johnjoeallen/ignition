@@ -87,6 +87,18 @@ class McpToolsTest {
     }
 
     @Test
+    void anAppDescriptionCanBeChangedOrClearedButNotOmitted() {
+        when(zoneService.updateRepoDescription(anyString(), anyString(), anyString()))
+                .thenReturn(new ForgejoClient.Response(200, null));
+        call("set_app_description", "{\"team\":\"qb\",\"app\":\"shop\",\"description\":\" A shop \"}");
+        verify(zoneService).updateRepoDescription("qb", "shop", "A shop");
+        call("set_app_description", "{\"team\":\"qb\",\"app\":\"shop\",\"description\":\"\"}");
+        verify(zoneService).updateRepoDescription("qb", "shop", "");
+        assertThatThrownBy(() -> call("set_app_description", "{\"team\":\"qb\",\"app\":\"shop\"}"))
+                .hasMessageContaining("missing argument");
+    }
+
+    @Test
     void aPlatformAdminStillOnlyReachesTheirOwnTeams() {
         assertThatThrownBy(() -> call("list_apps", "{\"team\":\"other\"}")).hasMessageContaining("not a member");
         verifyNoInteractions(forgejo);
