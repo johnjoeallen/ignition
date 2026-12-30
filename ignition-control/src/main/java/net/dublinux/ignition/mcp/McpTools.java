@@ -718,10 +718,12 @@ public class McpTools {
 
     /** The name goes into Forgejo API paths, so it must be a plain name and a repo this team really has. */
     private String appName(String team, String app) {
-        if (!APP_NAME.matcher(app).matches() || !forgejo.get(team, "/repos/" + team + "/" + app).ok()) {
+        var res = APP_NAME.matcher(app).matches() ? forgejo.get(team, "/repos/" + team + "/" + app) : null;
+        if (res == null || !res.ok()) {
             throw new ToolError(team + " has no app called " + app);
         }
-        return app;
+        // git ignores case here but the check for a moving app does not: go on with the repo's own spelling
+        return res.body() == null ? app : res.body().path("name").asString(app);
     }
 
     private String token(AppUser user, String team) {

@@ -121,6 +121,27 @@ class McpToolsTest {
     }
 
     @Test
+    void everyTeamToolRefusesSomeoneWhoIsNotAMember() {
+        for (var tool : McpTools.TOOLS) {
+            if (tool.params().stream().anyMatch(p -> p.name().equals("team"))) {
+                assertThatThrownBy(() -> call(tool.name(), "{\"team\":\"other\",\"app\":\"shop\",\"number\":1}"))
+                        .as(tool.name()).hasMessageContaining("not a member");
+            }
+        }
+        verifyNoInteractions(forgejo, zoneService);
+    }
+
+    @Test
+    void anAppNamedInAnotherCaseIsActedOnByItsRealName() {
+        when(forgejo.get("qb", "/repos/qb/SHOP"))
+                .thenReturn(new ForgejoClient.Response(200, json.readTree("{\"name\":\"shop\"}")));
+        when(zoneService.updateRepoDescription(anyString(), anyString(), anyString()))
+                .thenReturn(new ForgejoClient.Response(200, null));
+        call("set_app_description", "{\"team\":\"qb\",\"app\":\"SHOP\",\"description\":\"x\"}");
+        verify(zoneService).updateRepoDescription("qb", "shop", "x");
+    }
+
+    @Test
     void anAppNameCannotWalkTheForgejoApi() {
         for (String name : List.of("..", "../../admin/users", "a/b", "x?y")) {
             assertThatThrownBy(() -> call("list_issues", "{\"team\":\"qb\",\"app\":\"" + name + "\"}"))
