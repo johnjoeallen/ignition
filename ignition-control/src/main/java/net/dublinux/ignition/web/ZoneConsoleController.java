@@ -431,7 +431,8 @@ public class ZoneConsoleController {
 
     /** Refreshes the platform-owned workflows (deploy, pr-preview) in every repo of the zone. */
     @PostMapping("/teams/{slug}/apps/reseed")
-    public String reseedWorkflows(@PathVariable String slug) {
+    public String reseedWorkflows(@PathVariable String slug,
+                                  @RequestParam(required = false) String from) {
         requireZoneAdmin(slug);
         Map<String, Boolean> roles = access.membersOf(slug).stream().collect(java.util.stream.Collectors.toMap(
                 m -> zones.gitUsername(slug, m.email()), m -> m.role() == ZoneMember.Role.ZONE_ADMIN,
@@ -442,12 +443,14 @@ public class ZoneConsoleController {
         long prs = results.stream().filter(r -> r.prUrl() != null).count();
         long failed = results.stream().filter(ZoneService.RefreshResult::failed).count();
         String creds = "CI variables and secrets re-applied in " + results.size() + " repo" + (results.size() == 1 ? "" : "s");
-        return redirect(slug, creds + "; " + (prs == 0
+        String message = creds + "; " + (prs == 0
                 ? "workflows already up to date"
                 : prs + " PR" + (prs == 1 ? "" : "s") + " open to refresh workflows — merge them in each repo "
                         + "(and update open PR branches from main)")
                 + (failed == 0 ? "" : "; " + failed + " failed (see the log)")
-                + secured.problems().stream().map(p -> "; " + p).collect(java.util.stream.Collectors.joining()));
+                + secured.problems().stream().map(p -> "; " + p).collect(java.util.stream.Collectors.joining());
+        // pressed on the teams page: answer there, naming the team
+        return "teams".equals(from) ? "redirect:/teams?m=" + enc(slug + ": " + message) : redirect(slug, message);
     }
 
     @PostMapping("/teams/{slug}/repos/release")

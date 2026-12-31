@@ -189,6 +189,7 @@ class TeamsPageRenderTest {
         int panel = html.indexOf("id=\"ctl-qb\"");
         assertThat(html.indexOf("Upgrade git")).isGreaterThan(panel);
         assertThat(html.indexOf("Destroy")).isGreaterThan(panel);
+        assertThat(html.indexOf("/teams/qb/apps/reseed")).isGreaterThan(panel);
         // the strip shows more than buttons
         assertThat(html.substring(panel)).contains("code.forgejo.org/forgejo/runner:13").contains("apps.qb.ignition.example");
         // no inline node drop-down any more; one shared dialog carries every node, the page script hides the current one

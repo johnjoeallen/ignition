@@ -134,6 +134,11 @@
                             th:title="${z.mirrorAllowed} ? 'This team may push its code to GitHub. Click to stop it (settings are kept).' : 'Allow this team to push its code to GitHub'"
                             th:text="${z.mirrorAllowed} ? 'GitHub: allowed' : 'GitHub: off'">GitHub</button>
                   </form>
+                  <form method="post" th:action="@{'/teams/' + ${z.slug} + '/apps/reseed'}" class="d-inline">
+                    <input type="hidden" name="from" value="teams">
+                    <button class="btn btn-sm btn-outline-secondary"
+                            title="Re-apply every repo's CI variables and secrets, set each person's git access to match their role, and open a PR in each repo that updates its deploy and PR-preview workflows">Refresh workflows</button>
+                  </form>
                   <a class="btn btn-sm btn-outline-secondary" th:href="@{/teams/{s}/resources(s=${z.slug})}">Resources</a>
                   <th:block th:with="mv=${lastMove == null ? null : lastMove.get(z.slug)}">
                   <button type="button" class="btn btn-sm btn-outline-secondary" th:if="${mv != null}"
