@@ -284,6 +284,9 @@ Read these before putting real teams on a second node.
   for a remote zone covers all of its `*.apps|dev` hosts and outranks the
   platform's wake catch-all, so a stopped app's name reaches the node's Traefik and
   gets its 404 instead of the "stopped / starting" page. Start it from the console.
+- **The "updating" page covers a bad gateway, not the gap before it.** An app that is
+  routed but not answering (starting after a deploy) shows it on any node. While a
+  remote node has no container at all for the app, the visitor still gets the node's 404.
 - **No SSO / visibility gate on the edge yet** — same as the local node (task 4).
 - **`--core` is the old model**: per-node TLS/ACME. Don't use it on a node behind the
   controller.

@@ -19,6 +19,23 @@ class WakeFilterTest {
     private static final String CHROME = "Mozilla/5.0 (X11; Linux x86_64) Chrome/130";
 
     @Test
+    void aBadGatewayBecomesAnUpdatingPageAndStartsNothing() throws Exception {
+        var wake = org.mockito.Mockito.mock(WakeService.class);
+        var target = new WakeService.Target("shop", "qb", false, "app-qb-shop", false);
+        org.mockito.Mockito.when(wake.parse("shop.apps.qb.example")).thenReturn(java.util.Optional.of(target));
+        for (String accept : new String[] {"text/html", "application/json"}) {
+            var request = req("GET", CHROME, accept, "none");
+            request.setRequestURI(WakeFilter.UPDATING_PATH);
+            request.addHeader("Host", "shop.apps.qb.example");
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            new WakeFilter(wake).doFilter(request, response, new org.springframework.mock.web.MockFilterChain());
+            assertTrue(response.getContentAsString().contains(
+                    accept.equals("text/html") ? "please wait" : "\"status\":\"updating\""));
+        }
+        org.mockito.Mockito.verify(wake, org.mockito.Mockito.never()).wake(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void aBrowserNavigationWakesTheApp() {
         assertTrue(WakeFilter.isBrowserRequest(req("GET", CHROME, "text/html,application/xhtml+xml", "none"), "/"));
     }

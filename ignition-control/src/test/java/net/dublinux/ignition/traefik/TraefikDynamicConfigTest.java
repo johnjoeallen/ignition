@@ -17,9 +17,14 @@ class TraefikDynamicConfigTest {
         var http = (Map<String, Object>) ((Map<String, Object>) new Yaml().load(yaml)).get("http");
         var router = (Map<String, Object>) ((Map<String, Object>) http.get("routers")).get("zone-triplej-edge");
 
-        assertThat((String) router.get("rule"))
-                .contains("Host(`git.triplej.ignition.example`)")
-                .contains("HostRegexp(`^[a-z0-9-]+[.](apps|dev)[.]triplej[.]ignition[.]example$`)");
+        assertThat((String) router.get("rule")).isEqualTo("Host(`git.triplej.ignition.example`)");
+        // only the apps get the updating page: git's own bad gateway is left alone
+        assertThat(router.get("middlewares")).isNull();
+        var apps = (Map<String, Object>) ((Map<String, Object>) http.get("routers")).get("zone-triplej-edge-apps");
+        assertThat((String) apps.get("rule"))
+                .isEqualTo("HostRegexp(`^[a-z0-9-]+[.](apps|dev)[.]triplej[.]ignition[.]example$`)");
+        assertThat(apps.get("middlewares")).isEqualTo(List.of("ign-updating"));
+        assertThat(apps.get("service")).isEqualTo("zone-triplej-node");
         assertThat(router.get("entryPoints")).isEqualTo(List.of("websecure"));
         // above the wake-page catch-all (priority 1)
         assertThat(router.get("priority")).isEqualTo(100);
@@ -45,7 +50,7 @@ class TraefikDynamicConfigTest {
             var http = (Map<String, Object>) ((Map<String, Object>) new Yaml().load(yaml)).get("http");
             var r = (Map<String, Object>) ((Map<String, Object>) http.get("routers")).get("zone-triplej-lan");
             assertThat(r.get("entryPoints")).isEqualTo(List.of("lan"));
-            assertThat(r.get("middlewares")).isEqualTo(List.of("lan-only"));
+            assertThat(r.get("middlewares")).isEqualTo(edge ? List.of("lan-only", "ign-updating") : List.of("lan-only"));
             assertThat((String) r.get("rule")).contains("[.]triplej[.]lan[.]example$").doesNotContain("ignition");
             // a zone on the controller's own node answers a stopped app with the wake page; behind the edge it goes on to the node
             assertThat(r.get("service")).isEqualTo(edge ? "zone-triplej-node" : "ign-control");

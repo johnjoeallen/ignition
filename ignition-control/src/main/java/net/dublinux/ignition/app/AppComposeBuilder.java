@@ -51,6 +51,20 @@ public class AppComposeBuilder {
         this.props = props;
     }
 
+    private java.util.function.Predicate<String> onControllerNode = slug -> false;
+
+    /**
+     * Only the controller's own Traefik has {@code ign-updating@file}; a router naming a middleware its Traefik
+     * doesn't know is switched off, so no other node's labels may carry it (the edge applies it for those).
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setNodes(net.dublinux.ignition.zone.ZoneRepository zones, net.dublinux.ignition.node.NodeRepository nodes) {
+        this.onControllerNode = slug -> zones.find(slug).flatMap(z -> nodes.findById(z.node()))
+                .filter(n -> !n.internalOnly()
+                        && (n.dockerHost().equals("local") || n.dockerHost().startsWith("unix://")))
+                .isPresent();
+    }
+
     /** Per-zone limits; unset (e.g. in unit tests) means the platform defaults from {@code props}. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setQuotas(net.dublinux.ignition.zone.QuotaService quotas) {
@@ -485,6 +499,7 @@ public class AppComposeBuilder {
         labels.put("traefik.enable", "true");
         labels.put("traefik.docker.network", TRAEFIK_NET);
         String fresh = project + "-fresh";
+        String chain = !internalOnly && onControllerNode.test(slug) ? fresh + ",ign-updating@file" : fresh;
         // "_" can't appear in a project name (app names are [a-z0-9-]), so this can never be another app's router;
         // AppActivity folds its traffic back into the app, or a LAN-only app would look idle and be stopped.
         String lanRouter = project + AppComposeBuilder.LAN_ROUTER_SUFFIX;
@@ -503,7 +518,7 @@ public class AppComposeBuilder {
                 labels.put("traefik.http.routers." + project + ".rule", "Host(`" + host + "`)");
                 labels.put("traefik.http.routers." + project + ".entrypoints", "websecure");
                 labels.put("traefik.http.routers." + project + ".tls", "true");
-                labels.put("traefik.http.routers." + project + ".middlewares", fresh);
+                labels.put("traefik.http.routers." + project + ".middlewares", chain);
             }
             if (lanHost != null) {
                 // The LAN router lives only on the LAN entrypoint, which is bound to the LAN address:
@@ -515,7 +530,7 @@ public class AppComposeBuilder {
                 labels.put(r + ".tls.certresolver", "le");
                 labels.put(r + ".tls.domains[0].main", sub + "." + slug + "." + props.getLan().getDomain());
                 labels.put(r + ".tls.domains[0].sans", "*." + sub + "." + slug + "." + props.getLan().getDomain());
-                labels.put(r + ".middlewares", fresh + ",lan-only@file");
+                labels.put(r + ".middlewares", chain + ",lan-only@file");
                 labels.put(r + ".service", project);
             }
         }

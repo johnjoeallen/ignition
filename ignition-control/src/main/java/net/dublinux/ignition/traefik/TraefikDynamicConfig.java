@@ -96,6 +96,14 @@ public class TraefikDynamicConfig {
                       priority: 1
                       service: ign-control
                       tls: {}
+                  # An app that is routed but not answering yet (a deploy, a restart) gets the "updating"
+                  # page instead of a bare Bad Gateway. The status stays 502.
+                  middlewares:
+                    ign-updating:
+                      errors:
+                        status: ["502"]
+                        service: ign-control
+                        query: "/__ign/updating"
                   services:
                     ign-control:
                       loadBalancer:
@@ -191,7 +199,7 @@ public class TraefikDynamicConfig {
                       entryPoints: ["%3$s"]
                       priority: %4$d
                       service: %5$s
-                      middlewares: ["lan-only"]
+                      middlewares: [%7$s]
                       tls:
                         certResolver: le
                         domains:
@@ -200,7 +208,8 @@ public class TraefikDynamicConfig {
                           - main: "dev.%1$s.%6$s"
                             sans: ["*.dev.%1$s.%6$s"]
                 """.formatted(slug, re, entrypoint, behindEdge ? 100 : 1,
-                behindEdge ? "zone-" + slug + "-node" : "ign-control", lanDomain);
+                behindEdge ? "zone-" + slug + "-node" : "ign-control", lanDomain,
+                behindEdge ? "\"lan-only\", \"ign-updating\"" : "\"lan-only\"");
     }
 
     /** The file-provider snippet for one zone on a node behind this edge. */
@@ -213,7 +222,7 @@ public class TraefikDynamicConfig {
                 http:
                   routers:
                     zone-%1$s-edge:
-                      rule: "Host(`git.%2$s`) || HostRegexp(`^[a-z0-9-]+[.](apps|dev)[.]%3$s$`)"
+                      rule: "Host(`git.%2$s`)"
                       entryPoints: ["websecure"]
                       priority: 100
                       service: zone-%1$s-node
@@ -222,6 +231,13 @@ public class TraefikDynamicConfig {
                         domains:
                           - main: "%2$s"
                             sans: ["*.%2$s", "*.apps.%2$s", "*.dev.%2$s"]
+                    zone-%1$s-edge-apps:
+                      rule: "HostRegexp(`^[a-z0-9-]+[.](apps|dev)[.]%3$s$`)"
+                      entryPoints: ["websecure"]
+                      priority: 100
+                      service: zone-%1$s-node
+                      middlewares: ["ign-updating"]
+                      tls: {}
                   services:
                     zone-%1$s-node:
                       loadBalancer:

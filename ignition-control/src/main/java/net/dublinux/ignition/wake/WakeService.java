@@ -38,8 +38,10 @@ public class WakeService {
         TEAM_STOPPED,
         /** Stopped by the idle sweep — a browser visit will start it. */
         SLEEPING,
-        /** Starting now (or marked running but its route isn't up yet). */
-        WAKING
+        /** Being started by a visit. */
+        WAKING,
+        /** Meant to be running but has no route: a deploy or restart is replacing it. */
+        UPDATING
     }
 
     private final AppRepository apps;
@@ -114,7 +116,7 @@ public class WakeService {
             idleStopped = a.get().idleStopped();
         }
         if (running) {
-            return State.WAKING; // started, route not registered yet
+            return State.UPDATING;
         }
         return idleStopped ? State.SLEEPING : State.TEAM_STOPPED;
     }

@@ -110,6 +110,30 @@ class LanLabelsTest {
         }
     }
 
+    /** A router naming a middleware its Traefik lacks is switched off, so only the controller's node may name it. */
+    @Test
+    void onlyAppsOnTheControllersOwnTraefikNameTheUpdatingMiddleware() {
+        var zones = org.mockito.Mockito.mock(net.dublinux.ignition.zone.ZoneRepository.class);
+        var nodes = org.mockito.Mockito.mock(net.dublinux.ignition.node.NodeRepository.class);
+        var zone = org.mockito.Mockito.mock(net.dublinux.ignition.zone.Zone.class);
+        var node = org.mockito.Mockito.mock(net.dublinux.ignition.node.Node.class);
+        org.mockito.Mockito.when(zones.find("z")).thenReturn(java.util.Optional.of(zone));
+        org.mockito.Mockito.when(zone.node()).thenReturn("n");
+        org.mockito.Mockito.when(nodes.findById("n")).thenReturn(java.util.Optional.of(node));
+        var builder = builder("lan.example");
+        builder.setNodes(zones, nodes);
+        for (var at : new String[][] {{"local", "yes"}, {"unix:///var/run/docker.sock", "yes"}, {"ssh://u@10.0.0.2", "no"}}) {
+            org.mockito.Mockito.when(node.dockerHost()).thenReturn(at[0]);
+            String out = builder.build("z", "tokens", Channel.RELEASE, "git.z.ignition.example/z/tokens:v1", 8080,
+                    null, null, Map.of(), false, "app-z-tokens", false);
+            assertThat(out.contains("ign-updating@file")).as(at[0]).isEqualTo(at[1].equals("yes"));
+        }
+        // behind the edge the edge applies it
+        org.mockito.Mockito.when(node.dockerHost()).thenReturn("local");
+        assertThat(builder.build("z", "tokens", Channel.RELEASE, "git.z.ignition.example/z/tokens:v1", 8080,
+                null, null, Map.of(), true, "app-z-tokens", false)).doesNotContain("ign-updating");
+    }
+
     @Test
     void lanOnlyWithNoLanDomainIsRefusedNotSilentlyPublic() {
         assertThatThrownBy(() -> labels("", Channel.RELEASE, false, true))

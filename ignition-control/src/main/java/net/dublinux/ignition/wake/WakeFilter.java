@@ -32,6 +32,8 @@ public class WakeFilter extends OncePerRequestFilter {
 
     static final String STATUS_PATH = "/__ign/wake-status";
     static final String HEADER = "X-Ignition-Wake";
+    /** What Traefik's {@code ign-updating} middleware asks for when an app's route answers with a bad gateway. */
+    public static final String UPDATING_PATH = "/__ign/updating";
 
     private final WakeService wake;
 
@@ -53,6 +55,17 @@ public class WakeFilter extends OncePerRequestFilter {
         }
         WakeService.Target t = target.get();
         String path = req.getRequestURI();
+        if (UPDATING_PATH.equals(path)) { // the app's route is there but nothing answers: never starts anything
+            res.setHeader("Retry-After", "5");
+            res.setHeader("Cache-Control", "no-store");
+            if (req.getHeader("Accept") != null && req.getHeader("Accept").contains("text/html")) {
+                updatingPage(res, t);
+            } else {
+                json(res, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "updating",
+                        t.name() + " is updating — retry in a few seconds.");
+            }
+            return;
+        }
         WakeService.State state = wake.state(t);
 
         if (STATUS_PATH.equals(path)) { // the page's poll: report, never start anything
@@ -69,7 +82,7 @@ public class WakeFilter extends OncePerRequestFilter {
         res.setHeader(HEADER, state.name().toLowerCase(Locale.ROOT));
         res.setHeader("Cache-Control", "no-store");
         boolean wantsHtml = req.getHeader("Accept") != null && req.getHeader("Accept").contains("text/html");
-        if (state == WakeService.State.WAKING || state == WakeService.State.SLEEPING) {
+        if (state == WakeService.State.WAKING || state == WakeService.State.UPDATING || state == WakeService.State.SLEEPING) {
             // Whatever the browser has cached for this app's host is a copy from when it was up. Drop it,
             // so the next visit reaches the platform (and the wake page) instead of reusing a stale page
             // whose scripts then call an app that isn't there. Best effort — HTTPS, Chromium-family.
@@ -105,12 +118,26 @@ public class WakeFilter extends OncePerRequestFilter {
                             t.name() + " is starting — retry in a few seconds.");
                 }
             }
+            case UPDATING -> {
+                res.setHeader("Retry-After", "5");
+                if (wantsHtml) {
+                    updatingPage(res, t);
+                } else {
+                    json(res, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "updating",
+                            t.name() + " is updating — retry in a few seconds.");
+                }
+            }
             case SLEEPING -> { // not a browser request: don't start it, just say so
                 res.setHeader("Retry-After", "30");
                 json(res, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "asleep",
                         t.name() + " is asleep. Open it in a browser to start it.");
             }
         }
+    }
+
+    private static void updatingPage(HttpServletResponse res, WakeService.Target t) throws IOException {
+        page(res, HttpServletResponse.SC_SERVICE_UNAVAILABLE, t.name() + " is updating",
+                "The app is updating, please wait. This page will open it as soon as it's ready.", true);
     }
 
     /** A machine-readable 503/404 for requests that aren't asking for a page (fetch/XHR, API clients). */
@@ -165,8 +192,8 @@ public class WakeFilter extends OncePerRequestFilter {
                       }
                       fetch('/__ign/wake-status', {cache: 'no-store'}).then(function (r) {
                         var s = r.headers.get('X-Ignition-Wake');
-                        if (s === 'waking') { poll(); return; }
-                        if (!s && r.status >= 500) {
+                        if (s === 'waking' || s === 'updating') { poll(); return; }
+                        if (!s && r.status >= 502 && r.status <= 504) {
                           // the app's own route is up but it isn't answering yet
                           document.getElementById('msg').textContent = 'Almost there — waiting for the app to answer…';
                           poll();
