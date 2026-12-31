@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import net.dublinux.ignition.app.AppSecretService;
+import net.dublinux.ignition.app.SecretScope;
 import net.dublinux.ignition.auth.AppUser;
 import net.dublinux.ignition.auth.ZoneAccessService;
 import net.dublinux.ignition.auth.ZoneMember;
@@ -25,8 +27,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * What an MCP client may do, always as one person: every call that names a team checks they are a member of it
  * (a platform admin included; the admin-only tool below is the one exception), and every app name is checked against that team's repos. Writes are made with the
- * person's own git token. There is deliberately nothing here that manages people or secrets, and the only thing it deletes is
- * the branch of work being closed. A release tags only the commit the caller was shown.
+ * person's own git token. There is deliberately nothing here that manages people or reads a secret's value (a team admin may
+ * set one), and the only thing it deletes is the branch of work being closed. A release tags only the commit the caller was shown.
  */
 @Component
 public class McpTools {
@@ -73,6 +75,14 @@ public class McpTools {
             new Tool("set_app_description", "Change an app's description, shown in the console and in git. Only when "
                     + "the user asks. Empty clears it.",
                     List.of(TEAM, APP, new Param("description", "string", "the new description"))),
+            new Tool("set_secret", "Create or update one of an app's secrets (the environment variables it is deployed "
+                    + "with). Team admins only, and only when the user asks. With no value, a new secret gets a random "
+                    + "dummy one and an existing secret is left alone. Never make up a value yourself. Values can't be "
+                    + "read back. Applies at the next deploy.",
+                    List.of(TEAM, APP, new Param("name", "string", "variable name, e.g. API_KEY"),
+                            new Param("value", "string", "the value the user gave; leave out if they gave none", true),
+                            new Param("scope", "string", "shared (every environment, the default), release, dev or "
+                                    + "preview", true))),
             new Tool("list_issues", "Open issues of an app, each with the branch Ignition made for it. Asked to show "
                     + "open issues, list only the current app's (current_app) unless the user names other apps; call "
                     + "this once for each app named, or for each of list_apps if they ask for all.",
@@ -184,10 +194,12 @@ public class McpTools {
     private final MoveLock moveLock;
     private final UserActivity activity;
     private final CiLogs ciLogs;
+    private final AppSecretService secrets;
 
     public McpTools(ZoneService zoneService, ZoneRepository zones, ZoneAccessService access, ForgejoClient forgejo,
-                    MoveLock moveLock, UserActivity activity, CiLogs ciLogs) {
+                    MoveLock moveLock, UserActivity activity, CiLogs ciLogs, AppSecretService secrets) {
         this.ciLogs = ciLogs;
+        this.secrets = secrets;
         this.zoneService = zoneService;
         this.zones = zones;
         this.access = access;
@@ -204,6 +216,7 @@ public class McpTools {
             case "list_apps" -> listApps(member(user, args));
             case "create_app" -> createApp(user, args);
             case "set_app_description" -> setDescription(user, args);
+            case "set_secret" -> setSecret(user, args);
             case "list_issues" -> {
                 String team = member(user, args);
                 String app = app(team, args);
@@ -260,14 +273,14 @@ public class McpTools {
         return Map.of(
                 "ask_for", List.of(
                         "what team and app am I in?", "list my teams / apps",
-                        "create an app called …", "show open issues (this app)", "show open issues for shop and blog, or for all apps",
+                        "create an app called …", "add a secret called API_KEY to this app", "show open issues (this app)", "show open issues for shop and blog, or for all apps",
                         "open an issue for …", "work on issue 12", "merge it", "release it", "set this app's description to …", "close issue 12", "close issue 12 but keep the branch",
                         "is CI still running?", "why did the build fail?", "update the ignition skills", "update the ignition workflows"),
                 "slash_commands", PROMPTS.stream()
                         // the middle part is whatever the person called this server when they added it
                         .map(p -> "/mcp__<server name>__" + p.name() + " — " + p.description()).toList(),
                 "tools", toolsFor(user).stream().map(t -> t.name() + " — " + t.description()).toList(),
-                "not_here", "Members, secrets and other deletes are done in the Ignition console.");
+                "not_here", "Members, reading or deleting secrets and other deletes are done in the Ignition console.");
     }
 
     private static Object update(List<ZoneService.ManagedFile> files, String instructions) {
@@ -382,6 +395,45 @@ public class McpTools {
             }
             return Map.of("app", app, "description", description);
         });
+    }
+
+    /** As on the app's page, team admins only. The value goes in and is never returned. */
+    private Object setSecret(AppUser user, JsonNode args) {
+        String team = member(user, args);
+        if (!user.isPlatformAdmin() && access.zonesFor(user.id()).stream()
+                .noneMatch(t -> t.slug().equals(team) && t.role() == ZoneMember.Role.ZONE_ADMIN)) {
+            throw new ToolError("only a team admin can manage an app's secrets");
+        }
+        String app = app(team, args);
+        String name = text(args, "name").strip();
+        SecretScope scope = SecretScope.parse(args.path("scope").asString("shared"));
+        JsonNode given = args.path("value");
+        if (!given.isMissingNode() && !given.isNull() && !given.isString()) {
+            throw new ToolError("value must be a string");
+        }
+        String value = given.asString("");
+        return writing(user, team, app, "set_secret", () -> {
+            boolean exists = secrets.list(team, app, scope).stream().anyMatch(s -> s.name().equals(name));
+            var out = new LinkedHashMap<String, Object>();
+            out.put("name", name);
+            out.put("scope", scope.key());
+            if (exists && value.isEmpty()) {
+                out.put("result", "unchanged");
+                out.put("note", "it already exists and no value was given, so its value was kept");
+                return out;
+            }
+            secrets.put(team, app, scope, name, value.isEmpty() ? dummyValue() : value, user.email());
+            out.put("result", exists ? "updated" : "created");
+            out.put("note", (value.isEmpty() ? "it has a random dummy value — the real one still needs to be set; " : "")
+                    + "applies at the next deploy");
+            return out;
+        });
+    }
+
+    private static String dummyValue() {
+        byte[] bytes = new byte[18];
+        new java.security.SecureRandom().nextBytes(bytes);
+        return "dummy-" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     // --- releases -----------------------------------------------------------

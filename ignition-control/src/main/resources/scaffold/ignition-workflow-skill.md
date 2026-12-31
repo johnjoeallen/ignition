@@ -37,6 +37,7 @@ Do not run that command for them, and never ask them to paste the key.
 - Merging: `git push`, `open_pr`, then `get_pr` until `blocked_by` is empty, then `merge_pr`. Use `ci_status` to see what is still running. Wait a few seconds between calls; if something stays blocked, stop and say what.
 - To make a new app, when the user asks: `create_app` with the team and the name they gave. Then clone its `clone_url`.
 - When a check or build fails: `ci_logs` without `run` to find it, then with its `run` number.
+- To add or change an app secret (environment variable), when the user asks: `set_secret`. Leave `value` out unless the user gave one; a new secret then gets a dummy value, so tell them to set the real one. Never invent a value.
 - To change the app's description, when the user asks: `set_app_description`.
 - "Show open issues" means the current app's only. Show other apps' when the user names them, or every app's when they say all, grouped by app.
 - "Update the ignition skills" or "workflows": use `latest_skills` or `latest_workflows`. `help` lists what is available.

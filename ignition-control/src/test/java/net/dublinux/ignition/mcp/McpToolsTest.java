@@ -14,6 +14,9 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import java.util.Map;
 
+import net.dublinux.ignition.app.AppSecret;
+import net.dublinux.ignition.app.AppSecretService;
+import net.dublinux.ignition.app.SecretScope;
 import net.dublinux.ignition.auth.AppUser;
 import net.dublinux.ignition.auth.ZoneAccessService;
 import net.dublinux.ignition.auth.ZoneMember;
@@ -38,9 +41,12 @@ class McpToolsTest {
     private int ahead;
     private String mainCommit = "moved";
 
+    private ZoneAccessService access;
+    private final AppSecretService secrets = mock(AppSecretService.class);
+
     @BeforeEach
     void setUp() {
-        var access = mock(ZoneAccessService.class);
+        access = mock(ZoneAccessService.class);
         when(access.zonesFor(alice.id())).thenReturn(List.of(new ZoneAccessService.MyZone("qb", ZoneMember.Role.MEMBER)));
         when(forgejo.get(anyString(), anyString())).thenAnswer(i -> {
             String path = i.getArgument(1);
@@ -61,11 +67,46 @@ class McpToolsTest {
                 .thenReturn(new ForgejoClient.Response(204, null));
         when(zoneService.myPat("qb", alice.email(), alice.id())).thenReturn("pat");
         when(zoneService.branchFor("qb", "shop", 1, "Fix it")).thenReturn("1-fix-it");
-        tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none(), activity, new CiLogs(forgejo));
+        tools = new McpTools(zoneService, mock(ZoneRepository.class), access, forgejo, MoveLock.none(), activity, new CiLogs(forgejo), secrets);
     }
 
     private Object call(String tool, String args) {
         return tools.call(alice, tool, json.readTree(args));
+    }
+
+    @Test
+    void onlyATeamAdminSetsSecretsAndNoValueMeansADummyThatNeverReplacesARealOne() {
+        String args = "{\"team\":\"qb\",\"app\":\"shop\",\"name\":\"API_KEY\"}";
+        // alice is a platform admin, who may; bob is a plain member of the team, who may not until made its admin
+        var bob = new AppUser("bob@example.com", AppUser.Status.ACTIVE, false, true);
+        when(access.zonesFor(bob.id()))
+                .thenReturn(List.of(new ZoneAccessService.MyZone("qb", ZoneMember.Role.MEMBER)));
+        when(zoneService.myPat("qb", bob.email(), bob.id())).thenReturn("pat");
+        java.util.function.Function<String, Object> set = a -> tools.call(bob, "set_secret", json.readTree(a));
+        assertThatThrownBy(() -> set.apply(args)).hasMessageContaining("team admin");
+        org.mockito.Mockito.verifyNoInteractions(secrets);
+
+        when(access.zonesFor(bob.id()))
+                .thenReturn(List.of(new ZoneAccessService.MyZone("qb", ZoneMember.Role.ZONE_ADMIN)));
+        var made = set.apply(args);
+        var value = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(secrets).put(org.mockito.ArgumentMatchers.eq("qb"),
+                org.mockito.ArgumentMatchers.eq("shop"), org.mockito.ArgumentMatchers.eq(SecretScope.SHARED),
+                org.mockito.ArgumentMatchers.eq("API_KEY"), value.capture(),
+                org.mockito.ArgumentMatchers.eq(bob.email()));
+        assertThat(value.getValue()).startsWith("dummy-").hasSizeGreaterThan(20);
+        assertThat(made.toString()).contains("created").doesNotContain(value.getValue());
+
+        var existing = mock(AppSecret.class);
+        when(existing.name()).thenReturn("API_KEY");
+        when(secrets.list("qb", "shop", SecretScope.SHARED)).thenReturn(List.of(existing));
+        org.mockito.Mockito.clearInvocations(secrets);
+        assertThat(set.apply(args).toString()).contains("unchanged");
+        org.mockito.Mockito.verify(secrets, org.mockito.Mockito.never()).put(any(), any(), any(), any(), any(), any());
+
+        assertThat(set.apply(args.replace("}", ",\"value\":\"s3cret\"}")).toString())
+                .contains("updated").doesNotContain("s3cret");
+        org.mockito.Mockito.verify(secrets).put("qb", "shop", SecretScope.SHARED, "API_KEY", "s3cret", bob.email());
     }
 
     @Test

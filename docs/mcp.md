@@ -26,6 +26,7 @@ wider than their memberships, apart from the admin tool below.
 | `current_app` | Which team and app a checkout belongs to, from its remote |
 | `list_teams`, `list_apps` | Your teams, and a team's apps with clone URLs |
 | `create_app` | A new app with its starter files and workflows, as **Create app** in the console does. Any team member can. Refused if the name is taken; nothing is deployed |
+| `set_secret` | Create or update one app secret (an environment variable it is deployed with), for `shared` (default), `release`, `dev` or `preview`. Team admins only. With no value, a new secret gets a random `dummy-…` value and an existing one is kept. Values are never returned; applies at the next deploy |
 | `set_app_description` | Change an app's description, as any team member can in the console |
 | `list_issues`, `get_issue`, `create_issue`, `comment_issue` | Issues; a new one gets its branch at once. "Show open issues" lists the current app's; name apps, or say all, for others |
 | `open_pr`, `get_pr`, `merge_pr` | The issue's pull request into `main`; merging is a squash |
@@ -44,8 +45,8 @@ Claude asks before replacing a file the project has edited.
 `merge_pr` refuses while there are conflicts, a failed or unfinished check, a review still wanted, changes requested,
 or nothing to merge. `close` refuses to delete a branch with commits that are not on `main` until you agree to lose them, and Claude asks
 about uncommitted changes in your checkout first. `release` tags only the `main` commit you were shown, and refuses if `main` has moved or nothing is unreleased.
-There are no tools for members or secret values, and
-nothing else is deleted.
+There are no tools for members or for reading secret
+values, and nothing else is deleted. A value you give `set_secret` passes through your chat with Claude.
 
 ## Platform admins
 
