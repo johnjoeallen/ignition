@@ -90,12 +90,27 @@ regenerate icon; nobody else's, including other admins, are ever shown.*
 | Forgejo account | Organisation team | Can |
 |---|---|---|
 | Team admin | `Owners` | everything in the team's organisation |
-| Team member | `members` (write) | branch, push, open and merge pull requests, create repos; **not** change branch protection on others' repos, CI secrets or settings |
+| Team member | `members` (write) | branch, push, open pull requests, create repos; **not** change branch protection on others' repos, CI secrets or settings |
 | `ci-<slug>` | `ci` | push and delete images, comment; no code writes |
 | `ignition-bot` | site admin | used only by Ignition; its token is never given to CI |
 
 A member who creates a repo themselves is admin of that one repo. Changing
 someone's role in the console moves their Forgejo account to match.
+
+### Merging and releasing
+
+In every repo, only `ignition-bot` can merge into `main`, and only it can create a `v*` tag. So merge with the console or
+Claude Code, not Forgejo's own button, and cut releases there too. Both check who is asking, then act as the bot; the
+merge commit and the release say who asked. Ignition applies these rules when it makes a repo and re-checks hourly.
+
+A release deploy from CI is accepted only for the commit a `v*` tag points at, with the app's image of that name.
+
+What this does not stop:
+
+- A team admin (`Owners`) can remove either rule with their own token, because Forgejo lets a repo admin edit them.
+- The image itself is built and pushed by CI. Anyone who can push a branch can read the CI credentials and overwrite
+  the image behind a release tag, which the node then picks up.
+- The same deploy token can still ask for an app to be undeployed.
 
 **Teams created before this** need **Refresh workflows** pressed once by a team
 admin. It moves members out of `Owners`, gives every repo's CI the `ci-<slug>`

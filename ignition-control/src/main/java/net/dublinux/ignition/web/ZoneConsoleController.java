@@ -495,6 +495,8 @@ public class ZoneConsoleController {
                             pr != null && pr.mergeable());
                 })
                 .toList();
+        var issueBranches = issueRows.stream().map(IssueRow::branchName).collect(java.util.stream.Collectors.toSet());
+        model.addAttribute("otherPulls", pulls.stream().filter(p -> !issueBranches.contains(p.head())).toList());
 
         ZoneService.RepoView info = zones.repoInfo(slug, repo);
 
@@ -832,6 +834,18 @@ public class ZoneConsoleController {
                 msg = "Forgejo said (%d): %s".formatted(res.status(), res.message());
             }
             return redirectRepo(slug, repo, msg);
+        } catch (IllegalArgumentException e) {
+            return redirectRepo(slug, repo, e.getMessage());
+        }
+    }
+
+    /** Merges a PR that belongs to no issue: only Ignition can merge into main, so it needs a button here. */
+    @PostMapping("/teams/{slug}/repos/{repo}/pulls/{number}/merge")
+    public String mergePull(@PathVariable String slug, @PathVariable String repo, @PathVariable int number) {
+        try {
+            var res = zones.mergePull(slug, repo, callerEmail(), callerId(), number);
+            return redirectRepo(slug, repo, res.ok() ? "PR #" + number + " merged"
+                    : "Forgejo said (%d): %s".formatted(res.status(), res.message()));
         } catch (IllegalArgumentException e) {
             return redirectRepo(slug, repo, e.getMessage());
         }

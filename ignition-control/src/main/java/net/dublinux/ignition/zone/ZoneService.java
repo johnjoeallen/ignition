@@ -59,6 +59,8 @@ public class ZoneService {
 
     private final TeamAccess access;
 
+    private final RepoProtection protection;
+
     public ZoneService(ZoneRepository zones, NodeRepository nodes, AppRepository apps,
                        net.dublinux.ignition.app.DevDeploymentRepository devApps,
                        ForgejoClient forgejo, ReleaseService releases, DockerCli docker,
@@ -72,6 +74,7 @@ public class ZoneService {
         this.devApps = devApps;
         this.forgejo = forgejo;
         this.access = new TeamAccess(forgejo, zones);
+        this.protection = new RepoProtection(forgejo);
         this.releases = releases;
         this.docker = docker;
         this.render = render;
@@ -454,6 +457,10 @@ public class ZoneService {
         } else if (access.botTokenNeedsRotating(slug) && !access.rotateBotToken(slug)) {
             problems.add("could not revoke the old token");
         }
+        List<String> open = protectRepos(slug);
+        if (!open.isEmpty()) {
+            problems.add("main or release tags are not protected on " + String.join(", ", open));
+        }
         List<String> admins = access.otherSiteAdmins(slug);
         if (!admins.isEmpty()) {
             problems.add("unexpected Forgejo site admins: " + String.join(", ", admins));
@@ -779,7 +786,7 @@ public class ZoneService {
         if (res.ok() && res.body() != null && res.body().isArray()) {
             for (JsonNode r : res.body()) {
                 String name = r.path("name").asText("");
-                protectMainBranch(slug, name); // self-heal: catches a repo that predates this protection
+                protection.protect(slug, name); // self-heal: catches a repo that predates this protection
                 out.add(toRepoView(slug, r));
             }
         }
@@ -1153,7 +1160,10 @@ public class ZoneService {
                 .filter(p -> p.head().equals(branch))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("no open PR for issue #" + issueNumber + " yet"));
-        var mergeRes = mergePullRequest(slug, repo, email, userId, pr.number());
+        if (pat == null) {
+            throw new IllegalArgumentException("you have no git token for this team yet, so you cannot merge");
+        }
+        var mergeRes = mergePullRequest(slug, repo, email, pr.number());
         if (mergeRes.ok()) {
             // Belt-and-braces: delete_branch_after_merge above is a real
             // Gitea/Forgejo API option, but this session has had more than
@@ -1168,17 +1178,22 @@ public class ZoneService {
         return mergeRes;
     }
 
+    /** Merges an open PR that no issue stands behind, such as a workflow refresh. */
+    public ForgejoClient.Response mergePull(String slug, String repo, String email, java.util.UUID userId, int number) {
+        if (myPat(slug, email, userId) == null) {
+            throw new IllegalArgumentException("you have no git token for this team yet, so you cannot merge");
+        }
+        return mergePullRequest(slug, repo, email, number);
+    }
+
     /**
-     * Not exposed on its own — only {@link #mergePrForIssue} calls this.
-     * {@code delete_branch_after_merge} does what its name says on the
-     * successful-merge path — same cleanup {@link #closePrForIssue} does
-     * explicitly for the never-merged path, so either way an issue's branch
-     * doesn't outlive the issue.
+     * Not exposed on its own — only {@link #mergePrForIssue} and {@link #mergePull} call this. Merged by the bot, the only account
+     * {@code main} lets merge, so the caller must already have checked who is asking. The message names them.
      */
-    private ForgejoClient.Response mergePullRequest(String slug, String repo, String email, java.util.UUID userId,
-                                                    int index) {
-        return forgejo.postAsUser(slug, "/repos/%s/%s/pulls/%d/merge".formatted(slug, repo, index),
-                Map.of("Do", "merge", "delete_branch_after_merge", true), myPat(slug, email, userId));
+    private ForgejoClient.Response mergePullRequest(String slug, String repo, String email, int index) {
+        return forgejo.post(slug, "/repos/%s/%s/pulls/%d/merge".formatted(slug, repo, index),
+                Map.of("Do", "merge", "delete_branch_after_merge", true,
+                        "MergeMessageField", "Merged by " + gitUsername(slug, email)));
     }
 
     /**
@@ -1320,7 +1335,7 @@ public class ZoneService {
         Zone zone = zones.find(slug).orElseThrow(() -> new IllegalStateException("no such zone: " + slug));
         boolean ok = seedDeployConfig(slug, name, zone);
         ensureLabel(slug, name, "deploy-preview", "3fb950", "Deploy this PR to a throwaway preview environment");
-        protectMainBranch(slug, name);
+        protection.protect(slug, name);
         return ok;
     }
 
@@ -1381,7 +1396,7 @@ public class ZoneService {
 
         // After seeding, not before — the scaffold commits above go straight
         // to main themselves, so protecting it first would just block them.
-        protectMainBranch(slug, name);
+        protection.protect(slug, name);
 
         if (!configured) {
             // The repo exists and the rest was applied, but CI cannot push without the token: say so, don't claim success.
@@ -1415,30 +1430,40 @@ public class ZoneService {
     }
 
     /**
-     * Direct pushes to {@code main} are blocked from here on — matches the
-     * issue→branch→PR→merge flow the team console drives everything through
-     * ({@link #createIssue}, {@link #openPrForIssue}, {@link #mergePrForIssue}).
-     * A PR's merge still lands on {@code main} normally; only a raw
-     * {@code git push} to it is refused.
-     *
-     * <p>{@code branch_name} is Forgejo/Gitea's older, more broadly-compatible
-     * field name for this endpoint — some versions have since moved to a
-     * pattern-based {@code rule_name} instead. Written from memory of the
-     * API shape, not verified against a live instance; if this 422s, that
-     * field name is the first thing to check.
+     * Protects every repo of the team (see {@link RepoProtection}); returns those Forgejo would not protect. A repo
+     * made in the last few minutes is left for next time: it may still be receiving its first commits.
      */
-    private void protectMainBranch(String slug, String repo) {
-        if (forgejo.get(slug, "/repos/" + slug + "/" + repo + "/branch_protections/main").ok()) {
-            return; // already protected — cheap to check, idempotent either way
+    public List<String> protectRepos(String slug) {
+        List<String> failed = new ArrayList<>();
+        for (int page = 1; page <= 20; page++) {
+            var res = forgejo.get(slug, "/orgs/" + slug + "/repos?limit=50&page=" + page);
+            if (!res.ok() || res.body() == null || res.body().isEmpty()) {
+                break;
+            }
+            for (JsonNode r : res.body()) {
+                String name = r.path("name").asText("");
+                if (justCreated(r.path("created_at").asText(""))) {
+                    continue;
+                }
+                try {
+                    moveLock.requireNotMoving(slug, name);
+                } catch (RuntimeException moving) {
+                    continue;
+                }
+                if (!protection.protect(slug, name)) {
+                    failed.add(name);
+                }
+            }
         }
-        var res = forgejo.post(slug, "/repos/" + slug + "/" + repo + "/branch_protections", Map.of(
-                "branch_name", "main",
-                "enable_push", false,
-                "enable_merge_whitelist", false));
-        if (res.ok()) {
-            log.info("zone {}: main protected on {} (no direct push — PRs only)", slug, repo);
-        } else {
-            log.warn("zone {}: protecting main on {} failed ({}): {}", slug, repo, res.status(), res.message());
+        return failed;
+    }
+
+    private static boolean justCreated(String createdAt) {
+        try {
+            return java.time.OffsetDateTime.parse(createdAt).toInstant()
+                    .isAfter(java.time.Instant.now().minus(java.time.Duration.ofMinutes(10)));
+        } catch (java.time.format.DateTimeParseException e) {
+            return false;
         }
     }
 
@@ -1625,10 +1650,10 @@ public class ZoneService {
         return releases.cut(slug, owner, repo, kind);
     }
 
-    /** A release of one commit, made as the person whose git token this is. */
-    public ReleaseService.Result releaseAs(String slug, String repo, String kind, String commit, String token) {
+    /** A release of one commit, asked for by this person and made, like every release, by the bot. */
+    public ReleaseService.Result releaseFor(String slug, String repo, String kind, String commit, String email) {
         moveLock.requireNotMoving(slug, repo);
-        return releases.cut(slug, slug, repo, kind, commit, token);
+        return releases.cut(slug, slug, repo, kind, commit, gitUsername(slug, email));
     }
 
     /** What's merged to {@code main} that the latest release doesn't cover — for the app page. */

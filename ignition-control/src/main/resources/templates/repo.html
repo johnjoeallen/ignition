@@ -486,8 +486,9 @@
           <h2 class="ign-section-title mb-3">Issues</h2>
         <p class="text-body-secondary small">Everything here runs through an issue: opening one creates its branch
           (<code>&lt;number&gt;-&lt;title, slugified&gt;</code>) off <code>main</code>; <b>PR</b> opens a pull request
-          for that branch back into <code>main</code>; <b>merge</b> merges it and closes the issue. Every action is
-          done as <b>you</b> — your own git login, not the team's shared bot.</p>
+          for that branch back into <code>main</code>; <b>merge</b> merges it and closes the issue. Actions are
+          done with your own git login, except merging: only Ignition can merge into <code>main</code>, and the
+          merge commit names you.</p>
         <button class="btn btn-accent btn-sm mb-3" type="button" data-bs-toggle="offcanvas" data-bs-target="#openIssuePanel">
           <i class="bi bi-plus-lg"></i> Open issue</button>
         <div class="offcanvas offcanvas-end" tabindex="-1" id="openIssuePanel" style="width:min(40rem,100vw)">
@@ -546,6 +547,24 @@
                 </td>
               </tr>
               <tr th:if="${issueRows.isEmpty()}"><td colspan="4" class="text-body-secondary text-center py-3">no open issues</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-card mb-3" th:if="${otherPulls != null and !otherPulls.isEmpty()}">
+          <table class="table table-hover mb-0">
+            <thead><tr><th>pull request with no issue</th><th>branch</th><th></th></tr></thead>
+            <tbody>
+              <tr th:each="p : ${otherPulls}">
+                <td><a th:href="${p.htmlUrl}" th:text="|#${p.number} ${p.title}|">#4 update workflows</a></td>
+                <td><code th:text="${p.head}">ignition/refresh-workflows</code></td>
+                <td class="text-end">
+                  <form method="post" class="d-inline"
+                        th:action="@{/teams/{slug}/repos/{repo}/pulls/{n}/merge(slug=${zoneSlug},repo=${repoName},n=${p.number})}"
+                        onsubmit="return confirm('Merge this pull request into main? Read its changes first.')">
+                    <button class="btn btn-sm btn-outline-secondary" th:disabled="${!p.mergeable}">Merge</button>
+                  </form>
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>

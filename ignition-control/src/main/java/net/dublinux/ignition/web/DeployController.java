@@ -21,8 +21,11 @@ public class DeployController {
 
     private final AppService apps;
 
-    public DeployController(AppService apps) {
+    private final net.dublinux.ignition.release.DeployGate gate;
+
+    public DeployController(AppService apps, net.dublinux.ignition.release.DeployGate gate) {
         this.apps = apps;
+        this.gate = gate;
     }
 
     @PostMapping("/deploy")
@@ -37,6 +40,12 @@ public class DeployController {
             ref = "main";
         }
         String repo = str(body.get("repo"));   // preview deploys as <repo>-pr-N from <repo>
+        if (channel == net.dublinux.ignition.app.Channel.RELEASE) {
+            String refused = gate.refusal(slug, app, repo.isEmpty() ? app : repo, image, ref);
+            if (refused != null) {
+                return err(HttpStatus.FORBIDDEN, refused);
+            }
+        }
         try {
             AppService.DeployResult r = apps.deploy(slug, app, image, port, channel, ref,
                     repo.isEmpty() ? app : repo);

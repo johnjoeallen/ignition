@@ -61,6 +61,9 @@ class McpToolsTest {
         });
         when(forgejo.postAsUser(anyString(), anyString(), any(), anyString()))
                 .thenReturn(new ForgejoClient.Response(200, json.readTree("{}")));
+        when(forgejo.post(anyString(), anyString(), any()))
+                .thenReturn(new ForgejoClient.Response(200, null));
+        when(zoneService.gitUsername("qb", alice.email())).thenReturn("alice");
         when(forgejo.patchAsUser(anyString(), anyString(), any(), anyString()))
                 .thenReturn(new ForgejoClient.Response(201, json.readTree("{}")));
         when(forgejo.deleteAsUser(anyString(), anyString(), anyString()))
@@ -113,7 +116,7 @@ class McpToolsTest {
     void releaseTagsOnlyTheCommitThatWasShownAndOnlyNewWork() {
         when(zoneService.pendingRelease("qb", "shop")).thenReturn(
                 new ReleaseService.Pending(true, "v0.3.1", null, 2, List.of(), "patch"));
-        when(zoneService.releaseAs("qb", "shop", "patch", "abc", "pat"))
+        when(zoneService.releaseFor("qb", "shop", "patch", "abc", alice.email()))
                 .thenReturn(new ReleaseService.Result(201, "", "v0.3.2", "patch"));
         String args = "{\"team\":\"qb\",\"app\":\"shop\",\"bump\":\"fix\",\"commit\":\"abc\"}";
         assertThatThrownBy(() -> call("release", args)).hasMessageContaining("main has moved");
@@ -124,7 +127,7 @@ class McpToolsTest {
         when(zoneService.pendingRelease("qb", "shop")).thenReturn(
                 new ReleaseService.Pending(true, "v0.3.2", null, 0, List.of(), "patch"));
         assertThatThrownBy(() -> call("release", args)).hasMessageContaining("nothing");
-        verify(zoneService).releaseAs("qb", "shop", "patch", "abc", "pat");
+        verify(zoneService).releaseFor("qb", "shop", "patch", "abc", alice.email());
     }
 
     @Test
@@ -207,11 +210,11 @@ class McpToolsTest {
     }
 
     @Test
-    void mergeSquashesTheCheckedCommitAsTheUser() {
+    void mergeSquashesTheCheckedCommitAsTheBot() {
         call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}");
 
-        verify(forgejo).postAsUser("qb", "/repos/qb/shop/pulls/2/merge",
-                java.util.Map.of("Do", "squash", "head_commit_id", "b", "delete_branch_after_merge", true), "pat");
+        verify(forgejo).post("qb", "/repos/qb/shop/pulls/2/merge", java.util.Map.of("Do", "squash",
+                "head_commit_id", "b", "delete_branch_after_merge", true, "MergeMessageField", "Merged by alice"));
     }
 
     @Test
@@ -220,7 +223,7 @@ class McpToolsTest {
 
         assertThatThrownBy(() -> call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}"))
                 .hasMessageContaining("checks are failure");
-        verify(forgejo, never()).postAsUser(anyString(), anyString(), any(), anyString());
+        verify(forgejo, never()).post(anyString(), anyString(), any());
     }
 
     @Test
@@ -229,7 +232,7 @@ class McpToolsTest {
 
         assertThatThrownBy(() -> call("merge_pr", "{\"team\":\"qb\",\"app\":\"shop\",\"number\":1}"))
                 .hasMessageContaining("no git token");
-        verify(forgejo, never()).postAsUser(anyString(), anyString(), any(), any());
+        verify(forgejo, never()).post(anyString(), anyString(), any());
     }
 
     @Test

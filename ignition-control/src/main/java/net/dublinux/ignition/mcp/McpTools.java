@@ -476,7 +476,7 @@ public class McpTools {
             if (!zoneService.pendingRelease(team, app).hasWork()) {
                 throw new ToolError("there is nothing on main that hasn't been released");
             }
-            var r = zoneService.releaseAs(team, app, "fix".equals(bump) ? "patch" : bump, commit, token(user, team));
+            var r = zoneService.releaseFor(team, app, "fix".equals(bump) ? "patch" : bump, commit, user.email());
             if (!r.ok()) {
                 throw new ToolError("the release was refused (" + r.status() + "): " + r.message());
             }
@@ -630,9 +630,13 @@ public class McpTools {
             }
             String base = "/repos/%s/%s".formatted(team, app);
             // head_commit_id: merge exactly what was just checked, not something pushed since
-            ok(forgejo.postAsUser(team, base + "/pulls/" + pr.number() + "/merge",
-                    Map.of("Do", "squash", "head_commit_id", pr.headSha(), "delete_branch_after_merge", true),
-                    token(user, team)), "merging");
+            // by the bot, the only account main lets merge; writing() has checked who is asking
+            var merged = forgejo.post(team, base + "/pulls/" + pr.number() + "/merge",
+                    Map.of("Do", "squash", "head_commit_id", pr.headSha(), "delete_branch_after_merge", true,
+                            "MergeMessageField", "Merged by " + zoneService.gitUsername(team, user.email())));
+            if (!merged.ok()) {   // a successful merge answers with no body
+                throw new ToolError("merging failed (" + merged.status() + "): " + merged.message());
+            }
             // "Closes #n" should have done this; an issue left open would get its branch back
             boolean closed = "closed".equals(issue(team, app, issue.number()).state())
                     || forgejo.patchAsUser(team, base + "/issues/" + issue.number(), Map.of("state", "closed"),

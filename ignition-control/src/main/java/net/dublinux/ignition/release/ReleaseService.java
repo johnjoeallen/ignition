@@ -109,10 +109,12 @@ public class ReleaseService {
     }
 
     /**
-     * @param target what to tag: a branch or a commit
-     * @param token  the person's own git token, or null to release as the platform
+     * The tag is always made by the bot, the only account release tags allow.
+     *
+     * @param target      what to tag: a branch or a commit
+     * @param requestedBy the git login of who asked through Claude Code, or null for the zone console
      */
-    public Result cut(String slug, String owner, String repo, String kind, String target, String token) {
+    public Result cut(String slug, String owner, String repo, String kind, String target, String requestedBy) {
         if (!REPO.matcher(owner).matches() || !REPO.matcher(repo).matches()) {
             throw new IllegalArgumentException("bad owner/repo");
         }
@@ -126,10 +128,9 @@ public class ReleaseService {
 
         String path = "/repos/%s/%s/releases".formatted(owner, repo);
         Map<String, Object> release = Map.of("tag_name", tag, "target_commitish", target, "name", tag,
-                "body", "Released from " + (token == null ? "the zone console" : "Claude Code") + " (" + label + ").");
-        ForgejoClient.Response res = token == null
-                ? forgejo.post(slug, path, release)
-                : forgejo.postAsUser(slug, path, release, token);
+                "body", "Released from " + (requestedBy == null ? "the zone console" : "Claude Code by " + requestedBy)
+                        + " (" + label + ").");
+        ForgejoClient.Response res = forgejo.post(slug, path, release);
         return new Result(res.status(), res.message(), tag, resolved);
     }
 

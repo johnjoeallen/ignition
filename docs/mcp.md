@@ -45,6 +45,8 @@ Claude asks before replacing a file the project has edited.
 `merge_pr` refuses while there are conflicts, a failed or unfinished check, a review still wanted, changes requested,
 or nothing to merge. `close` refuses to delete a branch with commits that are not on `main` until you agree to lose them, and Claude asks
 about uncommitted changes in your checkout first. `release` tags only the `main` commit you were shown, and refuses if `main` has moved or nothing is unreleased.
+Merges and releases are made by `ignition-bot`, the only account that can make them; see
+[Merging and releasing](roles.md#merging-and-releasing).
 There are no tools for members or for reading secret
 values, and nothing else is deleted. A value you give `set_secret` passes through your chat with Claude.
 

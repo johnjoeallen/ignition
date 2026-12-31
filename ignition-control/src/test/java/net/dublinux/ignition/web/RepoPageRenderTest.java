@@ -116,6 +116,16 @@ class RepoPageRenderTest {
     }
 
     @Test
+    void aPullRequestWithNoIssueCanBeMergedHere() {
+        var ctx = baseContext();
+        ctx.setVariable("pending", new ReleaseService.Pending(true, "v1.1.0", Instant.now(), 0, List.of(), "patch"));
+        ctx.setVariable("otherPulls", List.of(new ZoneService.PullView(4, "update workflows",
+                "ignition/refresh-workflows", "main", true, "https://git.acme.example/acme/cards/pulls/4")));
+
+        assertThat(engine().process("repo", ctx)).contains("/teams/acme/repos/cards/pulls/4/merge");
+    }
+
+    @Test
     void rendersDevBlock() {
         var ctx = baseContext();
         ctx.setVariable("pending", new ReleaseService.Pending(true, "v1.1.0", Instant.now(),
