@@ -104,7 +104,13 @@ public class ProvisioningService {
 
     public Optional<Status> status(String slug) {
         return statuses.findById(slug)
-                .map(e -> new Status(e.state(), e.message(), e.updatedAt()));
+                .map(e -> new Status(e.state(), message(e), e.updatedAt()));
+    }
+
+    /** A finished provisioning names the node the team is on now: a move since then must not show the old one. */
+    private String message(ProvisioningStatusEntity e) {
+        return e.state() != State.DONE ? e.message()
+                : zones.find(e.zoneSlug()).map(z -> "provisioned on " + z.node()).orElse(e.message());
     }
 
     private void setStatus(String slug, State state, String message) {
