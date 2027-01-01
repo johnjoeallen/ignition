@@ -7,6 +7,9 @@ spring:
     import: optional:configtree:/run/secrets/
   thymeleaf:
     cache: false
+    servlet:
+      # render the whole page before sending any of it, so a failure part-way gets the error page, not half a page
+      produce-partial-output-while-processing: false
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ignition}
     username: ${SPRING_DATASOURCE_USERNAME:ignition}

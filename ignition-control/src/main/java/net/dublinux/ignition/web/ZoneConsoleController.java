@@ -450,7 +450,7 @@ public class ZoneConsoleController {
                 + (failed == 0 ? "" : "; " + failed + " failed (see the log)")
                 + secured.problems().stream().map(p -> "; " + p).collect(java.util.stream.Collectors.joining());
         // pressed on the teams page: answer there, naming the team
-        return "teams".equals(from) ? "redirect:/teams?m=" + enc(slug + ": " + message) : redirect(slug, message);
+        return "teams".equals(from) ? "redirect:/?m=" + enc(slug + ": " + message) : redirect(slug, message);
     }
 
     @PostMapping("/teams/{slug}/repos/release")
